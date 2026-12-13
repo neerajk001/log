@@ -15,11 +15,15 @@ export function useLiftLogs(date: string) {
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const pendingIdsRef = useRef<Set<string>>(new Set());
   const inFlightRef = useRef<Map<string, Promise<LiftLog>>>(new Map());
+  // Protect local changes made during the latest GET, including completed writes.
+  const protectedIds = useRef(new Set<string>());
+  const deleting = useRef(new Set<string>());
   const loadSequenceRef = useRef(0);
   const dateRef = useRef(date);
 
   useEffect(() => {
     // Date switch: don't show or merge another day's sets.
+    ++loadSequenceRef.current;
     dateRef.current = date;
     entriesRef.current = [];
     pendingIdsRef.current = new Set();
@@ -46,19 +50,15 @@ export function useLiftLogs(date: string) {
 
   const load = useCallback(async () => {
     const sequence = ++loadSequenceRef.current;
+    const protectedAtLoad = new Set([...pendingIdsRef.current, ...deleting.current]);
+    protectedIds.current = protectedAtLoad;
     setLoading(true);
     setLoadError(null);
-    // A reload (or retry) clears a stale mutation failure, so a banner can never
-    // outlive the problem it reported.
-    setMutationError(null);
     try {
       const fetched = await api.getLiftLogsRange(date, date);
       if (sequence !== loadSequenceRef.current) return;
-      const fetchedIds = new Set(fetched.map((entry) => entry.id));
-      const pending = entriesRef.current.filter(
-        (entry) => pendingIdsRef.current.has(entry.id) && !fetchedIds.has(entry.id),
-      );
-      applyEntries([...pending, ...fetched]);
+      const local = entriesRef.current.filter(entry => protectedAtLoad.has(entry.id));
+      applyEntries([...local, ...fetched.filter(entry => !protectedAtLoad.has(entry.id))]);
     } catch (err) {
       if (sequence !== loadSequenceRef.current) return;
       setLoadError(err instanceof Error ? err.message : "Failed to load lifts");
@@ -86,8 +86,11 @@ export function useLiftLogs(date: string) {
       const requestDate = requestData.date;
       const alreadyPresent = entriesRef.current.some((entry) => entry.id === id);
       setMutationError(null);
-      setPending(id, true);
-      if (!alreadyPresent) {
+      if (dateRef.current === requestDate) {
+        protectedIds.current.add(id);
+        setPending(id, true);
+      }
+      if (dateRef.current === requestDate && !alreadyPresent) {
         applyEntries((current) => [
           {
             id,
@@ -136,7 +139,7 @@ export function useLiftLogs(date: string) {
         })
         .finally(() => {
           inFlightRef.current.delete(id);
-          setPending(id, false);
+          if (dateRef.current === requestDate) setPending(id, false);
         });
 
       inFlightRef.current.set(id, request);
@@ -147,16 +150,26 @@ export function useLiftLogs(date: string) {
 
   const deleteEntry = useCallback(
     async (id: string) => {
-      if (pendingIdsRef.current.has(id)) return;
-      const removed = entriesRef.current.find((entry) => entry.id === id);
-      applyEntries((current) => current.filter((entry) => entry.id !== id));
+      const before = entriesRef.current;
+      const index = before.findIndex(entry => entry.id === id);
+      if (index < 0 || pendingIdsRef.current.has(id) || deleting.current.has(id)) return false;
+      const removed = before[index];
+      deleting.current.add(id);
+      protectedIds.current.add(id);
+      applyEntries(before.filter(entry => entry.id !== id));
       setMutationError(null);
       try {
         await api.deleteLiftLog(id);
+        return true;
       } catch (err) {
-        if (removed) applyEntries((current) => [removed, ...current]);
-        setMutationError(err instanceof Error ? err.message : "Failed to delete set");
+        if (removed.date === dateRef.current) {
+          applyEntries(current => current.some(entry => entry.id === id) ? current :
+            [...current.slice(0, index), removed, ...current.slice(index)]);
+          setMutationError(err instanceof Error ? err.message : "Failed to delete set");
+        }
         throw err;
+      } finally {
+        deleting.current.delete(id);
       }
     },
     [api, applyEntries],

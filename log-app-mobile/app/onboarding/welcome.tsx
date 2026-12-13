@@ -72,20 +72,23 @@ export default function WelcomeScreen() {
 
         <View style={styles.spacerBottom} />
 
-        <Text style={styles.headline}>A Healthier{"\n"}Stronger{"\n"}Happier You</Text>
+        <Text style={styles.headline}>Your training.{"\n"}Your food.{"\n"}Your progress.</Text>
         <Text style={styles.subtitle}>
-          Track your workouts, nutrition, sleep, weight and more — all in one place with your
-          personal AI coach.
+          Log meals, body weight and lifts. See what is changing with a clear weekly check-in.
         </Text>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Get Started"
+          accessibilityLabel="Create account"
           onPress={start}
           style={({ pressed }) => [styles.cta, pressed && styles.ctaPressed]}
         >
-          <Text style={styles.ctaLabel}>Get Started</Text>
+          <Text style={styles.ctaLabel}>Create account</Text>
           <Ionicons name="arrow-forward" size={18} color={ON_MINT} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => router.navigate("/sign-in" as never)}
+          style={({ pressed }) => [styles.signIn, pressed && styles.ctaPressed]}>
+          <Text style={styles.signInText}>Already have an account? Sign in</Text>
         </Pressable>
       </View>
     </ImageBackground>
@@ -100,7 +103,7 @@ const useStyles = makeUseStyles(() =>
 
     content: { flex: 1, paddingHorizontal: spacing.lg },
 
-    spacerTop: { flex: 0.8 },
+    spacerTop: { flex: 0.45 },
 
     brand: { alignItems: "center" },
     emblem: { width: 108, height: 108, borderRadius: 54 },
@@ -119,9 +122,9 @@ const useStyles = makeUseStyles(() =>
       marginTop: spacing.sm,
     },
 
-    spacerBottom: { flex: 1 },
+    spacerBottom: { flex: 0.6 },
 
-    headline: { color: "#FFFFFF", fontSize: 34, fontWeight: "800", lineHeight: 39 },
+    headline: { color: "#FFFFFF", fontSize: 32, fontWeight: "800", lineHeight: 38 },
     subtitle: { color: "#D5D5D5", fontSize: 15, lineHeight: 22, marginTop: spacing.sm },
 
     cta: {
@@ -136,5 +139,7 @@ const useStyles = makeUseStyles(() =>
     },
     ctaPressed: { opacity: 0.9 },
     ctaLabel: { color: ON_MINT, fontSize: 16, fontWeight: "700" },
+    signIn: { minHeight: 44, alignItems: "center", justifyContent: "center", marginTop: spacing.xs },
+    signInText: { color: "#E5E9E5", fontSize: 14, fontWeight: "600" },
   }),
 );

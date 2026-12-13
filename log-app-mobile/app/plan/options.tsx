@@ -140,8 +140,8 @@ export default function PlanOptionsScreen() {
         <View style={styles.menu}>
           <ListRow
             icon="create-outline"
-            title="Edit Plan"
-            subtitle="Modify exercises, sets or days"
+            title="Edit first workout"
+            subtitle="Edit this workout's exercises and targets"
             disabled={!!busy}
             onPress={() =>
               plan.days[0]
@@ -152,8 +152,8 @@ export default function PlanOptionsScreen() {
           <Divider />
           <ListRow
             icon="sparkles-outline"
-            title="Import New Plan"
-            subtitle="Replace current plan using AI"
+            title="Add another plan"
+            subtitle="Import or build a separate plan"
             disabled={!!busy}
             onPress={() => router.navigate("/plan/import" as never)}
           />

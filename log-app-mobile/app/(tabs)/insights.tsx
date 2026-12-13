@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import {
+  AccessibilityInfo,
+  Animated,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,9 +13,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { router, type ErrorBoundaryProps } from "expo-router";
 import { makeUseStyles, useTheme } from "../../src/theme/ThemeContext";
-import { radii, spacing } from "../../src/theme/spacing";
+import { layout, radii, spacing } from "../../src/theme/spacing";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
-import { BarChart, Sparkline } from "../../src/components/ui/charts";
+import { Sparkline } from "../../src/components/ui/charts";
 import { WeightChart } from "../../src/components/body/WeightChart";
 import {
   Banner,
@@ -23,11 +25,11 @@ import {
   ErrorState,
   IconBadge,
   LoadingState,
-  SectionHeader,
   Tag,
-  type IoniconName,
 } from "../../src/components/ui/primitives";
-import { SegmentedControl, Chip, ChipRow } from "../../src/components/ui/controls";
+import { Sheet } from "../../src/components/ui/controls";
+import { TrainingSummary } from "../../src/components/insights/TrainingSummary";
+import { lightTick } from "../../src/hooks/useHaptics";
 import { useInsights } from "../../src/hooks/useInsights";
 import { useLiftProgress } from "../../src/hooks/useLiftProgress";
 import { useTrends } from "../../src/hooks/useTrends";
@@ -121,15 +123,12 @@ function bucketLabel(start: string, bucket: "day" | "week" | "month"): string {
   return MONTH_NAMES[d.getUTCMonth()];
 }
 
-/**
- * Insights — a single-column analytics view: a category + range filter, four
- * summary tiles, then body, nutrition and training detail. Everything is derived
- * from the existing lift-metrics and trends endpoints.
- */
+/** Weekly verdict, training volume and interactive metric histories. */
 export default function InsightsScreen() {
   const [range, setRange] = useState<TrendRange>("7d");
   const [category, setCategory] = useState<Category>("overview");
   const [nutritionMetric, setNutritionMetric] = useState<"calories" | "protein">("calories");
+  const [picker, setPicker] = useState<"range" | "nutrition" | null>(null);
   const [nutritionWeeks, setNutritionWeeks] = useState(1);
   const [nutritionDetailOpen, setNutritionDetailOpen] = useState(false);
 
@@ -143,7 +142,7 @@ export default function InsightsScreen() {
   const { colors, typography } = useTheme();
   const styles = useStyles();
   const { width } = useWindowDimensions();
-  const chartWidth = Math.max(220, width - spacing.screen * 2 - spacing.lg * 2 - 2);
+  const chartWidth = Math.max(120, Math.min(width, layout.maxWidth) - spacing.screen * 2 - spacing.lg * 2 - 2);
 
   const rangeDays = RANGE_DAYS[range];
   const { profile } = useMe();
@@ -161,7 +160,7 @@ export default function InsightsScreen() {
     setRange(next);
   };
 
-  const { metrics, loading, error, refetch } = useInsights(rangeDays);
+  const { metrics, days, today, loading, error, refetch } = useInsights(rangeDays);
   const {
     data: liftProgress,
     loading: liftProgressLoading,
@@ -175,7 +174,7 @@ export default function InsightsScreen() {
   // window before it, which is what the "vs previous" readout compares against. The
   // headline still averages only the buckets the window actually covers.
   const {
-    data: trends,
+    data: trendResult,
     loading: trendsLoading,
     error: trendsError,
     refetch: refetchTrends,
@@ -185,11 +184,9 @@ export default function InsightsScreen() {
   // passing the same value keeps the cache key identical to the fetch above when the
   // range is 7d, and the two share one request.
   const { data: weekTrends, refetch: refetchWeek } = useTrends("7d", nutritionFetchWeeks);
-  const { data: verdict } = useWeeklyVerdict();
+  const { data: verdict, refetch: refreshVerdict } = useWeeklyVerdict();
 
-  // The hook's own first-load idiom: nothing has arrived yet, so show "—" rather than
-  // numbers that read as real zeros.
-  const firstLoad = loading && metrics.sets === 0 && metrics.workouts === 0;
+  const trends = trendResult?.range && trendResult.range !== range && !trendResult.limited ? null : trendResult;
   const bucket = trends?.bucket ?? "day";
   const series = useMemo(() => trends?.series ?? [], [trends]);
 
@@ -217,9 +214,9 @@ export default function InsightsScreen() {
   const latestWeight = weightValues.length > 0 ? weightValues[weightValues.length - 1] : null;
   const firstWeight = weightValues.length > 0 ? weightValues[0] : null;
   const weightDeltaKg =
-    latestWeight != null && firstWeight != null ? latestWeight - firstWeight : null;
+    weightValues.length > 1 && latestWeight != null && firstWeight != null ? latestWeight - firstWeight : null;
   const weightDeltaPct =
-    latestWeight != null && firstWeight != null && firstWeight > 0
+    weightValues.length > 1 && latestWeight != null && firstWeight != null && firstWeight > 0
       ? ((latestWeight - firstWeight) / firstWeight) * 100
       : null;
 
@@ -262,7 +259,11 @@ export default function InsightsScreen() {
           : [],
     [dailyNutritionReady, nutritionBuckets, nutritionDays, nutritionFresh, nutritionWeeks],
   );
-  const nutritionAverage = windowAverage(nutritionCurrent, pickNutrient(nutritionMetric));
+  const averages = {
+    calories: windowAverage(nutritionCurrent, pickNutrient("calories")),
+    protein: windowAverage(nutritionCurrent, pickNutrient("protein")),
+  };
+  const nutritionAverage = averages[nutritionMetric];
   const nutritionPrevAverage = windowAverage(nutritionPrevious, pickNutrient(nutritionMetric));
   // Change against the previous window of the same length — not against the target,
   // which the line under the number already covers.
@@ -272,7 +273,6 @@ export default function InsightsScreen() {
       : null;
   const nutritionUnit = nutritionMetric === "calories" ? "kcal" : "g";
   const nutritionAccent = nutritionMetric === "calories" ? colors.orange : colors.blue;
-  const nutritionAccentSoft = nutritionMetric === "calories" ? colors.orangeSoft : colors.blueSoft;
   const proteinTarget = profile?.protein_target_g ?? null;
   const calorieTarget = profile?.calorie_target ?? null;
   const nutritionTarget = nutritionMetric === "calories" ? calorieTarget : proteinTarget;
@@ -290,9 +290,6 @@ export default function InsightsScreen() {
         ? "vs previous 7 days"
         : `vs previous ${nutritionWindow.phrase}`;
 
-  // …but the bars stay on the last 7 days of daily intake, so a wider window
-  // fades them (they only cover a week) and only the average follows the filter.
-  const barsDimmed = nutritionWeeks > 1;
   const weekSeries = useMemo(
     () =>
       dailyNutritionReady && nutritionDays
@@ -305,11 +302,24 @@ export default function InsightsScreen() {
       weekSeries.map((b) => ({
         iso: b.start,
         label: bucketLabel(b.start, "day"),
-        value: (nutritionMetric === "calories" ? b.calories : b.protein_g) ?? 0,
+        value: pickNutrient(nutritionMetric)(b),
       })),
     [weekSeries, nutritionMetric],
   );
-  const weekLoggedDays = weekSeries.reduce((sum, b) => sum + b.days, 0);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [chartFade] = useState(() => new Animated.Value(1));
+  const selected = nutritionChart.find(day => day.iso === selectedDay);
+  const ceiling = Math.max(1, nutritionTarget ?? 0, ...nutritionChart.map(day => day.value ?? 0)) * 1.12;
+  const switchNutrient = (metric: typeof nutritionMetric) => {
+    if (metric === nutritionMetric) return;
+    lightTick();
+    setNutritionMetric(metric);
+    AccessibilityInfo.isReduceMotionEnabled().then(reduced => {
+      if (reduced) return;
+      chartFade.setValue(0.45);
+      Animated.timing(chartFade, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+    }).catch(() => {});
+  };
   // Logged days in the window whose average is on screen (weekly buckets for
   // 2W+); the bars stay on the last seven days and are labelled as such.
   const windowLoggedDays = nutritionCurrent.reduce((sum, b) => sum + b.days, 0);
@@ -334,25 +344,22 @@ export default function InsightsScreen() {
   /* ------------------------------------------------------------- training */
   const progressExercises = liftProgress?.exercises.slice(0, 5) ?? [];
 
-  const adherence = trends?.adherence_pct ?? null;
+  const adherence = verdict ? verdict.adherence_pct : trends?.adherence_pct ?? null;
 
   // Always expose the verdict entry; the screen itself explains insufficient
   // weigh-in data instead of hiding the only route to it.
   const verdictLabel = verdict ? VERDICT_LABELS[verdict.verdict] : null;
 
   const show = {
-    summary: category === "overview" || category === "all",
+    summary: category === "overview" || category === "all" || category === "training",
     verdict: category === "overview" || category === "all",
     weight: (category === "overview" || category === "body" || category === "all") && trackWeight,
     nutrition: category === "overview" || category === "nutrition" || category === "all",
-    nutritionHeading: category !== "training",
     progress: category === "overview" || category === "training" || category === "all",
     records: category === "training" || category === "all",
   };
-  const bodyHeading =
-    category === "body" ? "Body" : category === "nutrition" ? "Nutrition" : "Body & Nutrition";
-
   const refresh = () => {
+    refreshVerdict();
     refetch();
     refetchLiftProgress();
     refetchTrends();
@@ -371,119 +378,56 @@ export default function InsightsScreen() {
           />
         }
       >
-        <ScreenHeader
-          variant="page"
-          title="Insights"
-          right={
-            <View style={styles.rangeWrap}>
-              <SegmentedControl value={range} onChange={changeRange} options={RANGES} />
-            </View>
-          }
-        />
-
-        <ChipRow>
-          {CATEGORIES.map((c) => (
-            <Chip
-              key={c.value}
-              label={c.label}
-              active={category === c.value}
-              onPress={() => setCategory(c.value)}
-            />
+        <ScreenHeader title="Insights" right={category !== "nutrition" ? (
+          <Pressable style={styles.period} accessibilityRole="button" accessibilityLabel="Choose date range"
+            onPress={() => setPicker("range")}>
+            <Ionicons name="calendar-outline" size={16} color={colors.primary} />
+            <Text style={typography.small}>{RANGE_NOUN[range]}</Text>
+            <Ionicons name="chevron-down" size={14} color={colors.textDim} />
+          </Pressable>
+        ) : null} />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+          {CATEGORIES.map(c => (
+            <Pressable key={c.value} accessibilityRole="tab" accessibilityState={{ selected: category === c.value }}
+              onPress={() => {
+                if (category !== c.value) { lightTick(); setCategory(c.value); }
+              }}
+              style={[styles.tab, category === c.value && styles.activeTab]}>
+              <Text style={[styles.tabText, category === c.value && styles.activeText]}>{c.label}</Text>
+            </Pressable>
           ))}
-        </ChipRow>
+        </ScrollView>
 
         {error ? <ErrorState message={error} onRetry={refetch} /> : null}
         {trendsError ? (
           <Banner tone="danger" message={trendsError} actionLabel="Retry" onAction={refetchTrends} />
         ) : null}
 
-        {/* Verdict entry (moved here from Today) */}
-        {show.verdict && verdictLabel ? (
-          <Pressable
-            style={styles.verdictCard}
-            onPress={() => router.navigate("/verdict" as never)}
-            accessibilityRole="button"
-            accessibilityLabel={`Weekly verdict: ${verdictLabel}`}
-          >
-            <IconBadge name="ribbon-outline" bg={colors.primarySoft} color={colors.primary} size={34} rounded={false} />
+        {show.verdict ? (
+          <Pressable accessibilityRole="button" onPress={() => router.navigate("/verdict" as never)}
+            style={({ pressed }) => [styles.verdictCard, pressed && styles.pressed]}>
             <View style={styles.verdictText}>
-              <Text style={typography.caption}>Weekly verdict</Text>
-              <Text style={styles.verdictLabel}>{verdictLabel}</Text>
+              <View style={styles.cardHeader}>
+                <Text style={styles.verdictCaption}>Weekly verdict</Text>
+                <Ionicons name="arrow-forward" size={20} color={colors.onPrimary} />
+              </View>
+              <Text style={styles.verdictLabel}>{verdictLabel ?? "View check-in"}</Text>
+              {verdict?.reasoning?.[0] ? <Text style={styles.reason} numberOfLines={3}>{verdict.reasoning[0]}</Text> : null}
+              {adherence != null ? (
+                <View style={styles.hitRow}>
+                  <View style={styles.hitTrack}>
+                    <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.onPrimary, opacity: 0.16 }]} />
+                    <View style={[styles.hitFill, { width: `${Math.min(100, adherence)}%` }]} />
+                  </View>
+                  <Text style={styles.verdictCaption}>Protein goal met on {adherence}% of days</Text>
+                </View>
+              ) : null}
             </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </Pressable>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open detailed body and nutrition analysis"
-          onPress={() => router.navigate("/insights/body" as never)}
-          style={({ pressed }) => [pressed && styles.pressed]}
-        >
-          <Card style={styles.deepDive}>
-            <IconBadge name="analytics-outline" bg={colors.primarySoft} color={colors.primary} size={38} rounded={false} />
-            <View style={styles.deepDiveText}>
-              <View style={styles.deepDiveTitleRow}>
-                <Text style={typography.bodyStrong} numberOfLines={1}>
-                  Body & nutrition analysis
-                </Text>
-                {isLocked("insights_full") ? (
-                  <Tag label="PRO" bg={colors.primarySoft} text={colors.primary} />
-                ) : null}
-              </View>
-              <Text style={typography.small} numberOfLines={2}>
-                Weight rate, calorie and protein hit rates, weekend patterns, maintenance estimate.
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-          </Card>
-        </Pressable>
-
-        {/* Progress summary */}
-        {show.summary ? (
-          <View style={styles.summary}>
-            <SummaryCard
-              icon="barbell"
-              iconBg={colors.purpleSoft}
-              iconColor={colors.purple}
-              value={firstLoad ? "—" : String(metrics.workouts)}
-              label="Workouts"
-              sub={firstLoad || metrics.workoutsThisWeek === 0 ? "" : `${metrics.workoutsThisWeek} this week`}
-            />
-            <SummaryCard
-              icon="layers"
-              iconBg={colors.blueSoft}
-              iconColor={colors.blue}
-              value={firstLoad ? "—" : String(metrics.sets)}
-              label="Total sets"
-              sub={
-                firstLoad || metrics.workouts === 0
-                  ? ""
-                  : `${Math.round(metrics.sets / metrics.workouts)}/workout`
-              }
-            />
-            <SummaryCard
-              icon="trending-up"
-              iconBg={colors.greenSoft}
-              iconColor={colors.green}
-              value={firstLoad ? "—" : signedPct(metrics.strengthPct)}
-              label="Strength"
-              sub={!firstLoad && metrics.strengthPct != null ? "vs previous" : ""}
-            />
-            <SummaryCard
-              icon="checkmark-circle"
-              iconBg={colors.orangeSoft}
-              iconColor={colors.orange}
-              value={firstLoad ? "—" : adherence != null ? `${adherence}%` : "—"}
-              label="Adherence"
-              sub={adherence != null ? "This week" : ""}
-            />
-          </View>
-        ) : null}
-
-        {/* Body & Nutrition */}
-        {show.summary || show.weight || show.nutrition ? (
-          <SectionHeader title={bodyHeading} />
+        {show.summary && days ? (
+          <TrainingSummary key={range + today} days={days} today={today} rangeDays={rangeDays} strength={metrics.strengthPct} />
         ) : null}
 
         {category === "body" && !trackWeight ? (
@@ -507,7 +451,7 @@ export default function InsightsScreen() {
                 <IconBadge name="scale-outline" bg={colors.surfaceAlt} color={colors.text} size={32} rounded={false} />
                 <View style={styles.cardHeaderText}>
                   <Text style={typography.bodyStrong}>Weight</Text>
-                  <Text style={typography.caption}>Daily average</Text>
+                  <Text style={typography.caption}>{bucket === "day" ? "Daily weigh-ins" : bucket === "week" ? "Weekly average" : "Monthly average"}</Text>
                 </View>
               </View>
               <Ionicons
@@ -534,19 +478,21 @@ export default function InsightsScreen() {
                 </View>
                 {weightDeltaKg != null ? (
                   <Text style={[typography.small, weightDeltaKg <= 0 ? styles.down : styles.up]}>
-                    {weightDeltaKg <= 0 ? "↓" : "↑"} {Math.abs(weightDeltaKg).toFixed(1)} kg{" "}
+                    {weightDeltaKg === 0 ? "→" : weightDeltaKg < 0 ? "↓" : "↑"} {Math.abs(weightDeltaKg).toFixed(1)} kg{" "}
                     {RANGE_PHRASE[range]}
                   </Text>
                 ) : null}
                 <WeightChart
                   points={interactiveWeightPoints}
                   width={chartWidth}
-                  height={112}
+                  key={range}
+                  color={colors.teal}
+                  height={138}
                   showTrailingAverage={false}
                   showRange={false}
                 />
                 <View style={styles.xLabels}>
-                  {weightPoints.map((p) => (
+                  {weightPoints.filter((_, index) => index === weightPoints.length - 1 || index % Math.ceil(weightPoints.length / 5) === 0).map((p) => (
                     <Text
                       key={p.start}
                       style={styles.xLabel}
@@ -579,7 +525,7 @@ export default function InsightsScreen() {
                   </View>
                 ) : null}
                 <Text style={[typography.caption, styles.note]}>
-                  Tap the chart to inspect a point · average of your weigh-ins per {bucket}.
+                  Drag across the chart to inspect a weigh-in.
                 </Text>
               </>
             ) : (
@@ -590,120 +536,93 @@ export default function InsightsScreen() {
           </Card>
         ) : null}
 
-        {show.nutrition && show.nutritionHeading ? (
+        {show.nutrition ? (
           <Card style={styles.section}>
-            <View style={styles.cardHeaderLeft}>
-              <IconBadge
-                name="nutrition"
-                bg={nutritionAccent}
-                color={colors.onPrimary}
-                size={34}
-                rounded={false}
-              />
-              <View style={styles.cardHeaderText}>
-                <Text style={typography.bodyStrong}>Nutrition</Text>
-                <Text style={typography.caption}>Average · {nutritionWindowLabel}</Text>
-              </View>
+            <View style={styles.cardHeader}>
+              <Text style={typography.h3}>Nutrition</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Choose nutrition average period"
+                style={styles.period} onPress={() => setPicker("nutrition")}>
+                <Text style={typography.small}>{nutritionWindowLabel}</Text>
+                <Ionicons name="chevron-down" size={14} color={colors.textDim} />
+              </Pressable>
             </View>
-
-            <View style={styles.metricToggle}>
-              {(["calories", "protein"] as const).map((m) => {
-                const active = nutritionMetric === m;
-                const accent = m === "calories" ? colors.orange : colors.blue;
-                return (
-                  <Pressable
-                    key={m}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setNutritionMetric(m)}
-                    style={[styles.metricPill, active ? { backgroundColor: accent } : null]}
-                  >
-                    <Ionicons
-                      name={m === "calories" ? "flame" : "barbell"}
-                      size={16}
-                      color={active ? colors.onPrimary : colors.textDim}
-                    />
-                    <Text
-                      style={[styles.metricPillText, active ? { color: colors.onPrimary } : null]}
-                    >
-                      {m === "calories" ? "Calories" : "Protein"}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <ChipRow>
-              {NUTRITION_WINDOWS.map((w) => (
-                <Chip
-                  key={w.weeks}
-                  label={w.label}
-                  active={nutritionWeeks === w.weeks}
-                  onPress={() => changeNutritionWindow(w.weeks)}
-                />
-              ))}
-            </ChipRow>
 
             {!nutritionReady && !trendsError ? (
               <LoadingState label="Loading your nutrition…" />
-            ) : nutritionAverage != null ? (
+            ) : averages.calories != null || averages.protein != null ? (
               <>
-                <View style={styles.metricRow}>
-                  <Text style={typography.metric}>
-                    {formatNumber(nutritionAverage)}
-                    <Text style={typography.metricUnit}> {nutritionUnit}</Text>
-                  </Text>
-                  {nutritionChangePct != null ? (
-                    <View style={styles.changeWrap}>
-                      <View style={[styles.changePill, { backgroundColor: nutritionAccentSoft }]}>
-                        <Ionicons
-                          name={nutritionChangePct > 0 ? "arrow-up" : "arrow-down"}
-                          size={13}
-                          color={nutritionAccent}
-                        />
-                        <Text style={[styles.changeValue, { color: nutritionAccent }]}>
-                          {signedPct(nutritionChangePct)}
-                        </Text>
-                      </View>
-                      <Text style={styles.changeCaption}>{nutritionCompareLabel}</Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <Text style={[typography.small, styles.note]}>
-                  {nutritionTarget != null ? (
-                    <>
-                      {`Target ${formatNumber(nutritionTarget)} ${nutritionUnit}`}
-                      {nutritionDiff != null && nutritionDiff !== 0 ? (
-                        <Text style={{ color: nutritionAccent }}>
-                          {` · ${formatNumber(Math.abs(nutritionDiff))} ${nutritionUnit} ${
-                            nutritionDiff > 0 ? "over" : "under"
-                          }`}
-                        </Text>
-                      ) : null}
-                    </>
-                  ) : (
-                    "No target set — add one in Settings to compare."
-                  )}
+                <Text style={typography.small}>
+                  Daily averages · {windowLoggedDays} of {nutritionWeeks * 7} days logged
                 </Text>
-
-                <View style={barsDimmed ? styles.chartDimmed : undefined}>
-                  <BarChart
-                    data={nutritionChart}
-                    axis
-                    color={nutritionAccent}
-                    target={nutritionTarget}
-                    unit={nutritionUnit}
-                  />
+                <View style={styles.nutrientRow}>
+                  {(["calories", "protein"] as const).map(metric => {
+                    const active = nutritionMetric === metric;
+                    const accent = metric === "calories" ? colors.orange : colors.blue;
+                    const value = averages[metric];
+                    return (
+                      <Pressable key={metric} accessibilityRole="tab" accessibilityState={{ selected: active }}
+                        onPress={() => switchNutrient(metric)}
+                        style={({ pressed }) => [styles.nutrient, {
+                          borderBottomColor: active ? accent : colors.border,
+                          opacity: pressed ? 0.65 : 1,
+                        }]}>
+                        <View style={styles.nutrientLabel}>
+                          <View style={[styles.dot, { backgroundColor: accent }]} />
+                          <Text style={typography.small}>{metric === "calories" ? "Calories" : "Protein"}</Text>
+                        </View>
+                        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.nutrientValue}>
+                          {value == null ? "—" : formatNumber(value)}
+                          <Text style={typography.small}>{metric === "calories" ? " kcal" : " g"}</Text>
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
+                <Animated.View style={{ opacity: chartFade }}>
+                  <View style={styles.plotHeading} accessibilityLiveRegion="polite">
+                    <Text style={typography.bodyStrong}>
+                      {selected ? selected.label + " · " + (selected.value == null ? "No log" : formatNumber(selected.value) + " " + nutritionUnit)
+                        : nutritionMetric === "calories" ? "Calories · 7 days" : "Protein · 7 days"}
+                    </Text>
+                    <Text style={typography.small}>{nutritionTarget != null
+                      ? "Goal " + formatNumber(nutritionTarget) + " " + nutritionUnit : "No goal set"}</Text>
+                  </View>
+                  <View style={styles.nutrientRow}>
+                    {nutritionChart.map(day => {
+                      const active = selected?.iso === day.iso;
+                      return (
+                        <Pressable key={day.iso} accessibilityRole="button" accessibilityState={{ selected: active }}
+                          accessibilityLabel={day.iso + ", " + (day.value == null ? "No log" : day.value + " " + nutritionUnit)}
+                          onPress={() => { lightTick(); setSelectedDay(active ? null : day.iso); }}
+                          style={({ pressed }) => [styles.dayColumn, pressed && styles.pressed]}>
+                          <View style={styles.dayTrack}>
+                            <View style={[styles.intakeBar, {
+                              height: day.value ? Math.max(3, 104 * day.value / ceiling) : 3,
+                              backgroundColor: day.value == null ? colors.borderStrong : nutritionAccent,
+                              opacity: selected && !active ? 0.35 : 1,
+                            }]} />
+                          </View>
+                          <Text style={[typography.caption, active && { color: colors.text, fontWeight: "700" }]}>{day.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                    {nutritionTarget != null && nutritionTarget > 0 ? (
+                      <View pointerEvents="none" style={[styles.goalLine, { top: 104 * (1 - nutritionTarget / ceiling) }]} />
+                    ) : null}
+                  </View>
+                </Animated.View>
 
                 <View style={styles.footerRow}>
-                  <Ionicons name="calendar-outline" size={14} color={colors.textDim} />
-                  <Text style={[typography.caption, styles.footerText]} numberOfLines={2}>
-                    {barsDimmed
-                      ? `Average over the last ${nutritionWindow.phrase} · ${windowLoggedDays} of ${nutritionWeeks * 7} nutrition days · bars show the last 7 days`
-                      : `From ${weekLoggedDays} of 7 nutrition days · completed days only`}
-                  </Text>
+                  <View style={styles.footerText}>
+                    <Text style={typography.small}>
+                      {nutritionAverage == null ? "No intake recorded" : nutritionDiff == null ? "Set a goal in Settings"
+                        : nutritionDiff === 0 ? "Average on target"
+                        : formatNumber(Math.abs(nutritionDiff)) + " " + nutritionUnit + (nutritionDiff > 0 ? " above goal" : " below goal") + " per day"}
+                    </Text>
+                    {nutritionChangePct != null ? (
+                      <Text style={typography.caption}>{signedPct(nutritionChangePct)} {nutritionCompareLabel}</Text>
+                    ) : null}
+                  </View>
                   {nutritionWeeks === 1 ? (
                     <Pressable
                       onPress={() => setNutritionDetailOpen((open) => !open)}
@@ -713,7 +632,7 @@ export default function InsightsScreen() {
                       hitSlop={8}
                       style={styles.footerLink}
                     >
-                      <Text style={styles.footerLinkText}>View details</Text>
+                      <Text style={styles.footerLinkText}>{nutritionDetailOpen ? "Hide days" : "Daily log"}</Text>
                       <Ionicons
                         name={nutritionDetailOpen ? "chevron-up" : "chevron-forward"}
                         size={14}
@@ -729,7 +648,7 @@ export default function InsightsScreen() {
                       <View key={d.iso} style={styles.detailRow}>
                         <Text style={[typography.small, styles.detailLabel]}>{d.label}</Text>
                         <Text style={typography.bodyStrong}>
-                          {d.value > 0 ? `${formatNumber(d.value)} ${nutritionUnit}` : "—"}
+                          {d.value != null ? `${formatNumber(d.value)} ${nutritionUnit}` : "—"}
                         </Text>
                       </View>
                     ))}
@@ -745,7 +664,30 @@ export default function InsightsScreen() {
           </Card>
         ) : null}
 
-        {show.progress || show.records ? <SectionHeader title="Training" /> : null}
+        {category !== "training" ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open detailed body and nutrition analysis"
+          onPress={() => router.navigate("/insights/body" as never)}
+          style={({ pressed }) => [pressed && styles.pressed]}
+        >
+          <Card style={styles.deepDive}>
+            <IconBadge name="analytics-outline" bg={colors.primarySoft} color={colors.primary} size={38} rounded={false} />
+            <View style={styles.deepDiveText}>
+              <View style={styles.deepDiveTitleRow}>
+                <Text style={typography.bodyStrong} numberOfLines={1}>
+                  Body & nutrition analysis
+                </Text>
+                {isLocked("insights_full") ? (
+                  <Tag label="PRO" bg={colors.primarySoft} text={colors.primary} />
+                ) : null}
+              </View>
+
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </Card>
+        </Pressable>
+        ) : null}
 
         {show.progress ? (
           <ProGate
@@ -898,102 +840,75 @@ export default function InsightsScreen() {
 
         <View style={styles.footerSpace} />
       </ScrollView>
+      <Sheet visible={picker !== null} title={picker === "nutrition" ? "Nutrition average" : "Date range"}
+        onClose={() => setPicker(null)}>
+        <ScrollView style={{ maxHeight: 390 }}>
+          {(picker === "nutrition" ? NUTRITION_WINDOWS.map(w => ({
+            label: w.weeks === 1 ? "Last 7 days" : "Last " + w.phrase,
+            selected: w.weeks === nutritionWeeks,
+            select: () => changeNutritionWindow(w.weeks),
+            locked: false,
+          })) : RANGES.map(r => ({
+            label: RANGE_NOUN[r.value].replace("last", "Last"),
+            selected: range === r.value,
+            select: () => changeRange(r.value),
+            locked: r.value !== "7d" && isLocked("insights_full"),
+          }))).map(option => (
+            <Pressable key={option.label} accessibilityRole="button" accessibilityState={{ selected: option.selected }}
+              style={styles.option} onPress={() => {
+                setPicker(null);
+                lightTick();
+                option.select();
+              }}>
+              <Text style={typography.bodyStrong}>{option.label}</Text>
+              {option.locked ? <Ionicons name="lock-closed-outline" size={17} color={colors.textDim} /> :
+                option.selected ? <Ionicons name="checkmark" size={20} color={colors.primary} /> : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      </Sheet>
     </View>
-  );
-}
-
-function SummaryCard({
-  icon,
-  iconBg,
-  iconColor,
-  value,
-  label,
-  sub,
-}: {
-  icon: IoniconName;
-  iconBg: string;
-  iconColor: string;
-  value: string;
-  label: string;
-  sub?: string;
-}) {
-  const { typography } = useTheme();
-  const styles = useStyles();
-  return (
-    <Card padded={false} style={styles.tile}>
-      <IconBadge name={icon} bg={iconBg} color={iconColor} size={28} rounded={false} />
-      <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-        {value}
-      </Text>
-      <Text style={[typography.caption, styles.tileLabel]} numberOfLines={2}>
-        {label}
-      </Text>
-      {sub ? (
-        <Text style={styles.tileSub} numberOfLines={2}>
-          {sub}
-        </Text>
-      ) : null}
-    </Card>
   );
 }
 
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: t.colors.bg },
-    scroll: { padding: spacing.screen, paddingBottom: spacing.xxxl, gap: spacing.lg },
+    scroll: { width: "100%", maxWidth: layout.maxWidth, alignSelf: "center", padding: spacing.screen, paddingBottom: spacing.xxxl, gap: spacing.lg },
     footerSpace: { height: spacing.xxl },
-    rangeWrap: { minWidth: 132, maxWidth: 168, flexShrink: 1 },
+    period: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 40, paddingHorizontal: spacing.md,
+      backgroundColor: t.colors.surfaceAlt, borderRadius: radii.pill, flexShrink: 1 },
+    option: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 50 },
+    tabs: { gap: spacing.xl, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border },
+    tab: { minHeight: 43, justifyContent: "center", borderBottomWidth: 2, borderColor: "transparent" },
+    activeTab: { borderColor: t.colors.primary },
+    tabText: { ...t.typography.bodyStrong, color: t.colors.textMuted },
+    activeText: { color: t.colors.primary },
     deepDive: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderColor: t.colors.cardBorder },
     deepDiveText: { flex: 1, gap: 2, minWidth: 0 },
     deepDiveTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
 
-    section: { gap: spacing.md },
+    section: { gap: spacing.md, borderRadius: radii.xl, borderWidth: 0, padding: spacing.lg },
     cardHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     cardHeaderLeft: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flexShrink: 1 },
     cardHeaderText: { gap: 1, flexShrink: 1 },
     note: { color: t.colors.textDim },
-    chartDimmed: { opacity: 0.35 },
-
-    metricToggle: {
-      flexDirection: "row",
-      gap: 3,
-      backgroundColor: t.colors.surfaceAlt,
-      borderRadius: radii.pill,
-      padding: 3,
-    },
-    metricPill: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: spacing.xs,
-      height: 38,
-      borderRadius: radii.pill,
-    },
-    metricPillText: { fontSize: 14, fontWeight: "700", color: t.colors.textDim },
-
-    changeWrap: { alignItems: "flex-end", gap: 2 },
-    changePill: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 3,
-      borderRadius: radii.pill,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 3,
-    },
-    changeValue: { fontSize: 13, fontWeight: "800" },
-    changeCaption: { ...t.typography.caption, fontSize: 10, color: t.colors.textDim },
-
-    footerRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.sm,
-      backgroundColor: t.colors.surfaceAlt,
-      borderRadius: radii.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-    },
-    footerText: { flex: 1, color: t.colors.textDim },
+    nutrientRow: { flexDirection: "row" },
+    nutrient: { flex: 1, gap: spacing.xs, paddingBottom: spacing.sm, borderBottomWidth: 2 },
+    nutrientLabel: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    dot: { height: 7, width: 7, borderRadius: 4 },
+    nutrientValue: { ...t.typography.metric, fontSize: 30, letterSpacing: -0.9 },
+    plotHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      flexWrap: "wrap", gap: spacing.xs, marginBottom: spacing.sm },
+    dayColumn: { flex: 1, alignItems: "center", gap: spacing.xs },
+    dayTrack: { height: 104, width: "55%", maxWidth: 32, justifyContent: "flex-end",
+      backgroundColor: t.colors.surfaceAlt, borderRadius: radii.sm, overflow: "hidden" },
+    intakeBar: { width: "100%", borderRadius: radii.sm },
+    goalLine: { position: "absolute", left: 0, right: 0, borderTopWidth: 1,
+      borderStyle: "dashed", borderColor: t.colors.textMuted },
+    footerRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm,
+      borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border, paddingTop: spacing.md },
+    footerText: { flex: 1, gap: 3 },
     footerLink: { flexDirection: "row", alignItems: "center", gap: 2 },
     footerLinkText: { fontSize: 12, fontWeight: "700", color: t.colors.primary },
     detailRows: { gap: spacing.xs },
@@ -1005,31 +920,14 @@ const useStyles = makeUseStyles((t) =>
     },
     detailLabel: { color: t.colors.text },
 
-    verdictCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      backgroundColor: t.colors.surface,
-      borderRadius: radii.lg,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: t.colors.cardBorder,
-      padding: spacing.md,
-    },
-    verdictText: { flex: 1, gap: 2 },
-    verdictLabel: { fontSize: 16, fontWeight: "700", color: t.colors.primary },
-
-    summary: { flexDirection: "row", gap: spacing.sm },
-    tile: {
-      flex: 1,
-      gap: 3,
-      padding: spacing.sm + 2,
-      minWidth: 0,
-      overflow: "hidden",
-    },
-    tileValue: { ...t.typography.h2, fontSize: 20, marginTop: 2 },
-    tileLabel: { color: t.colors.textDim },
-    tileSub: { fontSize: 10, lineHeight: 13, fontWeight: "600", color: t.colors.textMuted },
-
+    verdictCard: { backgroundColor: t.colors.primary, borderRadius: radii.xl, padding: spacing.xl },
+    verdictText: { gap: spacing.sm },
+    verdictLabel: { ...t.typography.h1, fontSize: 30, letterSpacing: -1, color: t.colors.onPrimary },
+    verdictCaption: { ...t.typography.small, fontWeight: "600", color: t.colors.onPrimary },
+    reason: { ...t.typography.body, lineHeight: 21, color: t.colors.onPrimary },
+    hitRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: spacing.sm, flexWrap: "wrap" },
+    hitTrack: { height: 5, flex: 1, minWidth: 40, borderRadius: 3, overflow: "hidden" },
+    hitFill: { height: 5, backgroundColor: t.colors.onPrimary },
     metricRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
     down: { color: t.colors.success },
     up: { color: t.colors.textDim },

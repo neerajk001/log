@@ -18,13 +18,14 @@ import {
  */
 export function useInsights(rangeDays: number) {
   const api = useLiftLogsApi();
-  const [data, setData] = useState<LiftMetrics | null>(null);
+  const [result, setResult] = useState<{ days: number; today: string; data: LiftMetrics } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { begin, isCurrent } = useLatest();
 
   // Live date: a midnight rollover rebuilds the window (and re-runs the load).
   const today = useCurrentDate();
+  const data = result?.days === rangeDays && result.today === today ? result.data : null;
 
   const load = useCallback(async () => {
     const token = begin();
@@ -35,7 +36,7 @@ export function useInsights(rangeDays: number) {
       const result = await api.getLiftMetrics(from, today, addDays(from, -rangeDays), addDays(from, -1));
       // A range switch fires a new load; a late old response must not win.
       if (!isCurrent(token)) return;
-      setData(result);
+      setResult({ days: rangeDays, today, data: result });
     } catch (err) {
       if (!isCurrent(token)) return;
       setError(err instanceof Error ? err.message : "Failed to load lifts");
@@ -60,5 +61,5 @@ export function useInsights(rangeDays: number) {
     };
   }, [data, today]);
 
-  return { loading, error, metrics, refetch: load };
+  return { loading, error, metrics, days: data?.days, today, refetch: load };
 }

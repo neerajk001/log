@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -30,7 +31,7 @@ import { muscleGroupsForDay } from "../../src/utils/derive";
 import { isBodyweightName, type LoadMode } from "../../src/utils/bodyweight";
 import { requestIdForAttempt, parsePositiveInt, parsePositiveNumber } from "../../src/utils/parse";
 import { formatMediumDate } from "../../src/utils/date";
-import { successTick } from "../../src/hooks/useHaptics";
+import { lightTick, successTick } from "../../src/hooks/useHaptics";
 import { AskCoachRow } from "../../src/components/coach/AskCoachRow";
 
 interface QuickSet {
@@ -92,6 +93,14 @@ export default function LiftScreen() {
   const [quickName, setQuickName] = useState("");
   const [quickSets, setQuickSets] = useState<QuickSet[]>([blankQuickSet()]);
   const [quickModeOverride, setQuickModeOverride] = useState<LoadMode | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  const listTop = useRef(0);
+  const rowOffsets = useRef<number[]>([]);
+  const jumpTo = useRef<string | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [lastSaved, setLastSaved] = useState<{date: string; label: string} | null>(null);
+  const [quickDirty, setQuickDirty] = useState(false);
+  const submitting = useRef(false);
   const [quickSaving, setQuickSaving] = useState(false);
 
   // Bodyweight exercises are detected from the name; the toggle below overrides it.
@@ -121,11 +130,18 @@ export default function LiftScreen() {
   }, [entries]);
 
   const patchQuickSet = useCallback((key: string, patch: Partial<QuickSet>) => {
+    if (submitting.current) return;
+    setQuickDirty(true);
     setQuickSets((prev) => prev.map((q) => (q.key === key ? { ...q, ...patch } : q)));
   }, []);
 
   const addQuickSetRow = useCallback(() => {
-    setQuickSets((prev) => [...prev, blankQuickSet()]);
+    lightTick();
+    setQuickDirty(true);
+    setQuickSets(prev => {
+      const last = prev[prev.length - 1];
+      return [...prev, { ...blankQuickSet(), weight: last.weight, reps: last.reps }];
+    });
   }, []);
 
   /**
@@ -136,36 +152,47 @@ export default function LiftScreen() {
   const pickRecentExercise = useCallback(
     (name: string) => {
       if (name === quickName) return;
-      setQuickName(name);
-      const last = lastSetsByExercise.get(name)?.sets ?? [];
-      // Last session wins; otherwise fall back to the name heuristic. Plate sets
-      // are not quick-loggable (they need a position), but if one is selected by
-      // name anyway, treat it as weighted rather than bodyweight.
-      const hasPlate = last.some((set) => set.plate_position != null);
-      const mode: LoadMode =
-        last.length > 0
-          ? !hasPlate && last.every((set) => set.weight_kg == null)
-            ? "bw"
-            : "kg"
-          : isBodyweightName(name)
-            ? "bw"
-            : "kg";
-      setQuickModeOverride(mode);
-      if (last.length === 0) return;
-      const hasTyped = quickSets.some((q) => q.weight.trim() !== "" || q.reps.trim() !== "");
-      if (hasTyped) return;
-      setQuickSets(
-        last.map((set) => ({
-          ...blankQuickSet(),
-          weight: set.weight_kg == null ? "" : String(set.weight_kg),
-          reps: String(set.reps),
-        })),
-      );
+      const select = () => {
+        setQuickDirty(false);
+        setQuickName(name);
+        const last = lastSetsByExercise.get(name)?.sets ?? [];
+        // Last session wins; otherwise fall back to the name heuristic. Plate sets
+        // are not quick-loggable (they need a position), but if one is selected by
+        // name anyway, treat it as weighted rather than bodyweight.
+        const hasPlate = last.some((set) => set.plate_position != null);
+        const mode: LoadMode =
+          last.length > 0
+            ? !hasPlate && last.every((set) => set.weight_kg == null)
+              ? "bw"
+              : "kg"
+            : isBodyweightName(name)
+              ? "bw"
+              : "kg";
+        setQuickModeOverride(mode);
+        if (!last.length) {
+          setQuickSets([blankQuickSet()]);
+          return;
+        }
+        setQuickSets(
+          last.map((set) => ({
+            ...blankQuickSet(),
+            weight: set.weight_kg == null ? "" : String(set.weight_kg),
+            reps: String(set.reps),
+          })),
+        );
+      };
+      lightTick();
+      if (quickDirty && quickSets.some(row => row.weight || row.reps)) {
+        Alert.alert("Switch exercise?", "This replaces your unsaved sets with the selected exercise’s last session.", [
+          { text: "Keep editing", style: "cancel" }, { text: "Switch", onPress: select },
+        ]);
+      } else select();
     },
-    [lastSetsByExercise, quickName, quickSets],
+    [lastSetsByExercise, quickName, quickSets, quickDirty],
   );
 
   const quickLog = useCallback(async () => {
+    if (submitting.current) return;
     const name = quickName.trim().slice(0, 120);
     if (!name) {
       Alert.alert("Enter an exercise name first.");
@@ -183,11 +210,11 @@ export default function LiftScreen() {
         (q): q is typeof q & { reps: number; weight: number | null } =>
           q.reps != null && (quickBodyweight || q.weight != null),
       );
-    if (valid.length === 0) {
+    if (valid.length !== quickSets.length) {
       Alert.alert(
         quickBodyweight
-          ? "Enter reps for at least one set."
-          : "Enter weight and reps for at least one set.",
+          ? "Enter reps for every set or remove incomplete rows."
+          : "Enter weight and reps for every set or remove incomplete rows.",
       );
       return;
     }
@@ -197,7 +224,7 @@ export default function LiftScreen() {
     // so the next retry continues from the right request.
     const prepared = valid.map((q) => ({
       ...q,
-      ...requestIdForAttempt(q, `${q.weight ?? "bw"}|${q.reps}`, () => Crypto.randomUUID()),
+      ...requestIdForAttempt(q, JSON.stringify([logDate, name, q.weight, q.reps]), () => Crypto.randomUUID()),
     }));
     setQuickSets((prev) =>
       prev.map((q) => {
@@ -205,6 +232,8 @@ export default function LiftScreen() {
         return p ? { ...q, requestId: p.requestId, lastAttempt: p.lastAttempt } : q;
       }),
     );
+    submitting.current = true;
+    Keyboard.dismiss();
     setQuickSaving(true);
     const results = await Promise.all(
       prepared.map(async (q) => {
@@ -225,6 +254,9 @@ export default function LiftScreen() {
       }),
     );
 
+    submitting.current = false;
+    setQuickSaving(false);
+    if (results.some(result => !result.ok)) setQuickDirty(true);
     const saved = new Set(results.filter((r) => r.ok).map((r) => r.key));
     setQuickSets((prev) => {
       const remaining = prev.filter((q) => !saved.has(q.key));
@@ -233,14 +265,23 @@ export default function LiftScreen() {
     if (saved.size > 0) {
       successTick();
       // Clear the exercise only once nothing is left to retry.
-      if (results.every((r) => r.ok)) setQuickName("");
+      if (results.every((r) => r.ok)) {
+        setLastSaved({ date: logDate, label: `${name} · ${saved.size} ${saved.size === 1 ? "set" : "sets"} saved` });
+        setQuickName("");
+        setQuickDirty(false);
+        setQuickModeOverride(null);
+      }
     }
-    setQuickSaving(false);
   }, [quickName, quickSets, quickBodyweight, addEntry, logDate]);
+
+  const nextIndex = day?.exercises.findIndex(ex => (completedByExercise.get(ex.name) ?? 0) < ex.sets) ?? -1;
+  const scrollToExercise = (index: number) => {
+    scrollRef.current?.scrollTo({ y: Math.max(0, listTop.current + (rowOffsets.current[index] ?? 0) - spacing.md), animated: true });
+  };
 
   const completedExercises = useMemo(() => {
     if (!day) return 0;
-    return day.exercises.filter((ex) => (completedByExercise.get(ex.name) ?? 0) > 0).length;
+    return day.exercises.filter((ex) => (completedByExercise.get(ex.name) ?? 0) >= ex.sets).length;
   }, [day, completedByExercise]);
 
   const refetch = useCallback(() => {
@@ -270,7 +311,7 @@ export default function LiftScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
     >
-      <ScrollView
+      <ScrollView ref={scrollRef}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={planLoading || liftsLoading} onRefresh={refetch} tintColor={colors.primary} />}
@@ -334,6 +375,113 @@ export default function LiftScreen() {
         ) : null}
 
         {day ? (
+          <View style={styles.shortcuts}>
+            {nextIndex >= 0 && !liftsLoading && !liftsLoadError ? (
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.resume, pressed && styles.pressed]}
+                onPress={() => {
+                  lightTick();
+                  const key = day.id + ":" + nextIndex;
+                  if (expanded === key) scrollToExercise(nextIndex);
+                  else { jumpTo.current = key; setExpanded(key); }
+                }}>
+                <Ionicons name="play" size={15} color={colors.onPrimary} />
+                <Text numberOfLines={1} style={styles.resumeText}>{completedByExercise.size ? "Resume" : "Start"} · {day.exercises[nextIndex].name}</Text>
+              </Pressable>
+            ) : null}
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: quickOpen }}
+              style={styles.quickToggle} onPress={() => { lightTick(); setQuickOpen(open => !open); }}>
+              <Ionicons name={quickOpen ? "close" : "add"} color={colors.primary} size={18} />
+              <Text style={typography.bodyStrong}>Quick log</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {quickOpen || !day ? (
+          <Card style={styles.quickCard}>
+            <Text style={typography.h3}>Quick log</Text>
+            {!quickName && lastSaved?.date === logDate ? (
+              <Text accessibilityLiveRegion="polite" style={[typography.small, { color: colors.primary }]}>{lastSaved.label}</Text>
+            ) : null}
+            <View pointerEvents={quickSaving ? "none" : "auto"} style={styles.quickFields}>
+              <TextField
+                label="Exercise"
+                value={quickName}
+                onChangeText={(text) => {
+                  if (submitting.current) return;
+                  if (!quickDirty && quickName && text !== quickName) setQuickSets([blankQuickSet()]);
+                  setQuickName(text);
+                  // A typed name re-derives the mode; the toggle still overrides it.
+                  setQuickModeOverride(null);
+                }}
+                placeholder="e.g. Barbell Bench Press"
+                autoCapitalize="words"
+              />
+              <SegmentedControl
+                options={[
+                  { value: "kg", label: "Weighted" },
+                  { value: "bw", label: "Bodyweight" },
+                ]}
+                value={quickMode}
+                onChange={(mode) => { setQuickDirty(true); setQuickModeOverride(mode); }}
+              />
+              {quickRecent.length > 0 ? (
+                <ChipRow>
+                  {quickRecent.map((r) => (
+                    <Chip key={r} label={r} active={r === quickName} onPress={() => pickRecentExercise(r)} />
+                  ))}
+                </ChipRow>
+              ) : null}
+              {quickSets.map((q, i) => (
+                <View key={q.key} style={styles.quickSet}>
+                  <Text style={styles.quickNum}>{i + 1}</Text>
+                  {quickBodyweight ? (
+                    <View style={styles.quickSmall}>
+                      {i === 0 ? <Text style={typography.caption}>Load</Text> : null}
+                      <View style={styles.quickBw}>
+                        <Text style={styles.quickBwText}>BW</Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.quickSmall}>
+                      {i === 0 ? <Text style={typography.caption}>Weight (kg)</Text> : null}
+                      <StepField
+                        value={q.weight}
+                        onChangeText={(t) => patchQuickSet(q.key, { weight: t })}
+                        placeholder="60"
+                        label="Weight"
+                      />
+                    </View>
+                  )}
+                  <View style={styles.quickSmall}>
+                    {i === 0 ? <Text style={typography.caption}>Reps</Text> : null}
+                    <StepField
+                      value={q.reps}
+                      onChangeText={(t) => patchQuickSet(q.key, { reps: t })}
+                      placeholder="8"
+                      label="Reps"
+                      step={1}
+                      minNonZero={1}
+                    />
+                  </View>
+                  {quickSets.length > 1 ? (
+                    <Pressable
+                      onPress={() => { setQuickDirty(true); setQuickSets(prev => prev.filter(x => x.key !== q.key)); }}
+                      hitSlop={8}
+                      accessibilityLabel="Remove set"
+                      style={styles.quickRemove}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={colors.textMuted} />
+                    </Pressable>
+                  ) : null}
+                </View>
+              ))}
+              <Button label={quickSets[quickSets.length - 1].reps ? "Repeat last set" : "Add set"} icon="copy-outline" variant="soft" onPress={addQuickSetRow} />
+            </View>
+            <Button label={`Log ${quickSets.length > 1 ? `${quickSets.length} sets` : "set"}`} icon="checkmark" onPress={quickLog} loading={quickSaving} />
+          </Card>
+        ) : null}
+
+        {day ? (
           <>
             <DayBanner
               dayName={day.day_name}
@@ -342,34 +490,41 @@ export default function LiftScreen() {
               total={day.exercises.length}
               />
 
-            <View style={styles.list}>
+            <View style={styles.list} onLayout={event => { listTop.current = event.nativeEvent.layout.y; }}>
               {day.exercises.map((ex, i) => {
                 const key = `${day.id}:${i}`;
                 return (
-                  <ExerciseRow
-                    key={`${logDate}:${day.id}:${i}`}
-                    index={i + 1}
-                    name={ex.name}
-                    instanceKey={String(i)}
-                    sets={ex.sets}
-                    reps={ex.reps}
-                    plannedWeight={ex.weight_kg ?? null}
-                    plateMode={ex.load_mode === "plate"}
-                    plateConfig={ex.plate_config ?? null}
-                    muscle={muscleGroupsForDay(day.day_name, [ex.name])[0]}
-                    lastLog={lastByExercise.get(ex.name) ?? null}
-                    lastSession={lastSetsByExercise.get(ex.name) ?? null}
-                    setTargets={ex.set_targets ?? null}
-                    loggedSets={setsByExercise.get(ex.name) ?? []}
-                    planDayId={day.id}
-                    date={logDate}
-                    expanded={expanded === key}
-                    onToggle={() => setExpanded((cur) => (cur === key ? null : key))}
-                    onAddSet={addEntry}
-                    onDeleteSet={(id) => deleteEntry(id).catch(() => {})}
-                    logsLoading={liftsLoading}
-                    pendingIds={pendingIds}
-                  />
+                  <View key={`${logDate}:${day.id}:${i}`} onLayout={event => {
+                    rowOffsets.current[i] = event.nativeEvent.layout.y;
+                    if (jumpTo.current === key && expanded === key) {
+                      jumpTo.current = null;
+                      scrollToExercise(i);
+                    }
+                  }}>
+                    <ExerciseRow
+                      index={i + 1}
+                      name={ex.name}
+                      instanceKey={String(i)}
+                      sets={ex.sets}
+                      reps={ex.reps}
+                      plannedWeight={ex.weight_kg ?? null}
+                      plateMode={ex.load_mode === "plate"}
+                      plateConfig={ex.plate_config ?? null}
+                      muscle={muscleGroupsForDay(day.day_name, [ex.name])[0]}
+                      lastLog={lastByExercise.get(ex.name) ?? null}
+                      lastSession={lastSetsByExercise.get(ex.name) ?? null}
+                      setTargets={ex.set_targets ?? null}
+                      loggedSets={setsByExercise.get(ex.name) ?? []}
+                      planDayId={day.id}
+                      date={logDate}
+                      expanded={expanded === key}
+                      onToggle={() => { lightTick(); jumpTo.current = null; setExpanded(cur => cur === key ? null : key); }}
+                      onAddSet={addEntry}
+                      onDeleteSet={deleteEntry}
+                      logsLoading={liftsLoading}
+                      pendingIds={pendingIds}
+                    />
+                  </View>
                 );
               })}
             </View>
@@ -396,99 +551,13 @@ export default function LiftScreen() {
             <EmptyState
               icon="barbell-outline"
               title="No workout plan yet"
-              subtitle="Import or build a plan, or just log a lift below."
+              subtitle="Import or build a plan, or just log a lift above."
             >
               <Button label="Add a plan" icon="add" onPress={() => router.navigate("/(tabs)/plan" as never)} />
             </EmptyState>
           </View>
         )}
 
-        <Card style={styles.quickCard}>
-          <Text style={typography.bodyStrong}>Quick log</Text>
-          <TextField
-            label="Exercise"
-            value={quickName}
-            onChangeText={(text) => {
-              setQuickName(text);
-              // A typed name re-derives the mode; the toggle still overrides it.
-              setQuickModeOverride(null);
-            }}
-            placeholder="e.g. Barbell Bench Press"
-            autoCapitalize="words"
-          />
-          <SegmentedControl
-            options={[
-              { value: "kg", label: "Weighted" },
-              { value: "bw", label: "Bodyweight" },
-            ]}
-            value={quickMode}
-            onChange={(mode) => setQuickModeOverride(mode)}
-          />
-          {quickRecent.length > 0 ? (
-            <ChipRow>
-              {quickRecent.map((r) => (
-                <Chip key={r} label={r} active={r === quickName} onPress={() => pickRecentExercise(r)} />
-              ))}
-            </ChipRow>
-          ) : null}
-          {quickSets.map((q, i) => (
-            <View key={q.key} style={styles.quickSet}>
-              <Text style={styles.quickNum}>{i + 1}</Text>
-              {quickBodyweight ? (
-                <View style={styles.quickSmall}>
-                  {i === 0 ? <Text style={typography.caption}>Load</Text> : null}
-                  <View style={styles.quickBw}>
-                    <Text style={styles.quickBwText}>BW</Text>
-                  </View>
-                </View>
-              ) : (
-                <View style={styles.quickSmall}>
-                  {i === 0 ? <Text style={typography.caption}>Weight (kg)</Text> : null}
-                  <StepField
-                    value={q.weight}
-                    onChangeText={(t) => patchQuickSet(q.key, { weight: t })}
-                    placeholder="60"
-                    label="Weight"
-                  />
-                </View>
-              )}
-              <View style={styles.quickSmall}>
-                {i === 0 ? <Text style={typography.caption}>Reps</Text> : null}
-                <StepField
-                  value={q.reps}
-                  onChangeText={(t) => patchQuickSet(q.key, { reps: t })}
-                  placeholder="8"
-                  label="Reps"
-                  step={1}
-                  minNonZero={1}
-                />
-              </View>
-              {quickSets.length > 1 ? (
-                <Pressable
-                  onPress={() => setQuickSets((prev) => prev.filter((x) => x.key !== q.key))}
-                  hitSlop={8}
-                  accessibilityLabel="Remove set"
-                  style={styles.quickRemove}
-                >
-                  <Ionicons name="trash-outline" size={16} color={colors.textMuted} />
-                </Pressable>
-              ) : null}
-            </View>
-          ))}
-          <Button label="Add set" icon="add" variant="soft" onPress={addQuickSetRow} />
-          <Button label={`Log ${quickSets.length > 1 ? `${quickSets.length} sets` : "set"}`} icon="checkmark" onPress={quickLog} loading={quickSaving} />
-        </Card>
-
-        {!day && quickRecent.length > 0 ? (
-          <View style={styles.recentWrap}>
-            <Text style={typography.caption}>Recent exercises</Text>
-            <ChipRow>
-              {quickRecent.map((r) => (
-                <Chip key={r} label={r} onPress={() => pickRecentExercise(r)} />
-              ))}
-            </ChipRow>
-          </View>
-        ) : null}
       </ScrollView>
 
       <OverflowMenu
@@ -525,7 +594,12 @@ const useStyles = makeUseStyles((t) =>
     actions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
     flex: { flex: 1 },
     emptyWrap: { marginTop: spacing.lg },
-    recentWrap: { gap: spacing.sm },
+    shortcuts: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+    resume: { flex: 1, minWidth: 124, paddingHorizontal: spacing.md, minHeight: 48, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: spacing.xs, borderRadius: radii.lg, backgroundColor: t.colors.primary },
+    resumeText: { ...t.typography.bodyStrong, color: t.colors.onPrimary, flexShrink: 1 },
+    quickToggle: { flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.md, gap: spacing.xs, minHeight: 48, backgroundColor: t.colors.surface, borderRadius: radii.lg },
+    pressed: { opacity: 0.75 },
+    quickFields: { gap: spacing.md },
     quickCard: { gap: spacing.md },
     quickSet: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     quickNum: { fontSize: 13, fontWeight: "700", color: t.colors.textDim, width: 16, textAlign: "center" },

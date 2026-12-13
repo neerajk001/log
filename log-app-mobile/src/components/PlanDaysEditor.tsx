@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { makeUseStyles, useTheme } from "../theme/ThemeContext";
@@ -111,6 +112,7 @@ export function PlanDaysEditor({
 }) {
   const { colors, scheme, typography } = useTheme();
   const styles = useStyles();
+  const [advancedExercise, setAdvancedExercise] = useState<string | null>(null);
   const tagTheme = { colors, scheme };
   const updateDay = (di: number, patch: Partial<EditableDay>) =>
     onChange(days.map((d, i) => (i === di ? { ...d, ...patch } : d)));
@@ -181,7 +183,6 @@ export function PlanDaysEditor({
               return (
               <View key={ei} style={styles.exerciseBlock}>
                 <View style={styles.exerciseRow}>
-                  <Ionicons name="reorder-three-outline" size={18} color={colors.textMuted} />
                   <TextInput
                     style={[styles.input, styles.exName]}
                     value={ex.name}
@@ -189,21 +190,6 @@ export function PlanDaysEditor({
                     placeholder="Exercise"
                     placeholderTextColor={colors.textMuted}
                     autoCapitalize="words"
-                  />
-                  <TextInput
-                    style={[styles.input, styles.exNum]}
-                    value={ex.sets}
-                    onChangeText={(t) => updateExercise(di, ei, { sets: t })}
-                    placeholder="Sets"
-                    placeholderTextColor={colors.textMuted}
-                    keyboardType="numeric"
-                  />
-                  <TextInput
-                    style={[styles.input, styles.exNum]}
-                    value={ex.reps}
-                    onChangeText={(t) => updateExercise(di, ei, { reps: t })}
-                    placeholder="Reps"
-                    placeholderTextColor={colors.textMuted}
                   />
                   <Pressable
                     onPress={() => {
@@ -227,6 +213,30 @@ export function PlanDaysEditor({
                   </Pressable>
                 </View>
 
+                <View style={styles.prescriptionRow}>
+                  <View style={styles.prescriptionField}>
+                    <Text style={styles.fieldLabel}>Sets</Text>
+                    <TextInput style={styles.prescriptionInput} value={ex.sets}
+                      onChangeText={(t) => updateExercise(di, ei, { sets: t })}
+                      placeholder="3" placeholderTextColor={colors.textMuted} keyboardType="numeric" />
+                  </View>
+                  <View style={styles.prescriptionField}>
+                    <Text style={styles.fieldLabel}>Reps</Text>
+                    <TextInput style={styles.prescriptionInput} value={ex.reps}
+                      onChangeText={(t) => updateExercise(di, ei, { reps: t })}
+                      placeholder="8–10" placeholderTextColor={colors.textMuted} />
+                  </View>
+                  <Pressable accessibilityRole="button"
+                    accessibilityState={{ expanded: advancedExercise === `${di}:${ei}` }}
+                    onPress={() => setAdvancedExercise(cur => cur === `${di}:${ei}` ? null : `${di}:${ei}`)}
+                    style={styles.advancedToggle}>
+                    <Ionicons name="options-outline" size={16} color={colors.primary} />
+                    <Text style={styles.advancedText}>Load</Text>
+                    <Ionicons name={advancedExercise === `${di}:${ei}` ? "chevron-up" : "chevron-down"} size={14} color={colors.textDim} />
+                  </Pressable>
+                </View>
+
+                {advancedExercise === `${di}:${ei}` ? <View style={styles.advancedPanel}>
                 <View style={styles.modeRow}>
                   <Text style={styles.setWeightsLabel}>Load</Text>
                   <Chip
@@ -298,6 +308,7 @@ export function PlanDaysEditor({
                     </View>
                   </View>
                 )}
+                </View> : null}
               </View>
               );
             })}
@@ -353,7 +364,14 @@ const useStyles = makeUseStyles((t) =>
     },
     addLink: { fontSize: 13, fontWeight: "600", color: t.colors.primary },
     exerciseRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-    exerciseBlock: { gap: spacing.xs },
+    exerciseBlock: { gap: spacing.sm, backgroundColor: t.colors.surfaceAlt, borderRadius: radii.md, padding: spacing.md },
+    prescriptionRow: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, flexWrap: "wrap" },
+    prescriptionField: { flex: 1, minWidth: 72, gap: 3 },
+    fieldLabel: { ...t.typography.caption, color: t.colors.textDim },
+    prescriptionInput: { borderWidth: 1, borderColor: t.colors.border, borderRadius: radii.sm, height: 42, paddingHorizontal: spacing.sm, color: t.colors.text, backgroundColor: t.colors.surface, fontSize: 14 },
+    advancedToggle: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: 42, paddingHorizontal: spacing.xs },
+    advancedText: { ...t.typography.caption, color: t.colors.primary, fontWeight: "600" },
+    advancedPanel: { gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border },
     modeRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingLeft: 26 },
     plateFields: { gap: 4, paddingLeft: 26 },
     plateRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },

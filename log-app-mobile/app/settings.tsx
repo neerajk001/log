@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Constants from "expo-constants";
 import { router } from "expo-router";
@@ -16,6 +16,7 @@ import { useMe } from "../src/hooks/useMe";
 import { useEntitlement } from "../src/hooks/useEntitlement";
 import { lightTick, useHapticsPref } from "../src/hooks/useHaptics";
 import { clearAllCache } from "../src/api/cache";
+import { resetDraft, setDevPreview } from "../src/state/onboarding";
 
 const APPEARANCE_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
@@ -44,6 +45,7 @@ export default function SettingsScreen() {
   const { enabled: haptics, setEnabled: setHaptics } = useHapticsPref();
   const [cacheCleared, setCacheCleared] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [resettingOnboarding, setResettingOnboarding] = useState(false);
   const { isPro, isTrial, trialDaysLeft } = useEntitlement();
 
   const planValue = isPro ? (isTrial ? `${trialDaysLeft ?? 0}d` : "Active") : "Free";
@@ -84,6 +86,24 @@ export default function SettingsScreen() {
       : [...current, value].sort((a, b) => a - b);
     restDaysRef.current = next;
     void saveSetting({ rest_days: next.length > 0 ? next : null });
+  };
+
+  const previewOnboarding = async () => {
+    if (resettingOnboarding) return;
+    setResettingOnboarding(true);
+    setWriteError(null);
+    resetDraft();
+    setDevPreview(true);
+    router.replace("/onboarding/welcome" as never);
+    try {
+      await update({ onboarded: false });
+    } catch (err) {
+      setDevPreview(false);
+      Alert.alert("Couldn't reset onboarding", err instanceof Error ? err.message : "Try again.");
+      router.replace("/(tabs)/today" as never);
+    } finally {
+      setResettingOnboarding(false);
+    }
   };
 
   return (
@@ -128,6 +148,23 @@ export default function SettingsScreen() {
           variant="outline"
           onPress={() => signOut().catch(() => {})}
         />
+
+        {__DEV__ ? (
+          <>
+            <Text style={styles.sectionLabel}>Developer tools</Text>
+            <Button
+              label="Preview onboarding again"
+              icon="refresh"
+              variant="outline"
+              loading={resettingOnboarding}
+              disabled={resettingOnboarding}
+              onPress={() => void previewOnboarding()}
+            />
+            <Text style={[typography.small, styles.hint]}>
+              Resets this account&apos;s onboarding flag and opens the first-run screens.
+            </Text>
+          </>
+        ) : null}
 
         <Text style={styles.sectionLabel}>Appearance</Text>
         <SegmentedControl
@@ -298,6 +335,7 @@ export default function SettingsScreen() {
             Recovery. No AI guessing.
           </Text>
         </Card>
+
       </ScrollView>
     </View>
   );

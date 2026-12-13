@@ -20,8 +20,12 @@ Output ONLY a JSON object, with no surrounding text and no markdown code fences.
 Rules:
 - "day_name" is the training day label (e.g. "Push", "Pull", "Legs", "Upper", "Lower"). If the source has no day structure, group all exercises into a single day named "Day 1".
 - "exercises" lists every exercise for that day, in the order given.
+- Include only days that have at least one exercise. Do not create a day for Rest, Off, or recovery-only schedule entries with no exercises, even if the weekly schedule mentions them.
+- Ignore nutrition targets, goals, rest instructions, and general training advice; extract the exercise schedule only.
+- When exercises appear in tables, use each table's exercise rows and associate them with the nearest day heading. Do not merge separate day tables.
 - "sets" is an integer count of working sets.
 - "reps" is the rep scheme as a string (e.g. "5", "8-12", "3x5"), preserving the source notation when present.
+- For timed or distance-based exercise entries, put the duration or distance in "reps" (e.g. "15-20 min") and use 1 for "sets" if no set count is stated.
 - Include "weight_kg" only when the source states a target weight; otherwise omit it.
 - Never invent exercises that are not present in the source text. If a field is ambiguous, make your single best guess.`;
 
@@ -37,6 +41,12 @@ export type { ParsedPlan };
 export function validatePlanOutput(raw: unknown): ParsedPlan {
   const result = parsedPlanSchema.safeParse(raw);
   if (!result.success) {
+    console.error("[planParser] model output failed plan schema", {
+      issues: result.error.issues.map((issue) => ({
+        path: issue.path.map(String).join("."),
+        message: issue.message,
+      })),
+    });
     throw new PlanParseError(
       "The AI output did not match the expected plan structure",
     );

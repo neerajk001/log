@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import * as DocumentPicker from "expo-document-picker";
+import { File } from "expo-file-system";
 import { makeUseStyles, useTheme } from "../../src/theme/ThemeContext";
 import { spacing } from "../../src/theme/spacing";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
@@ -56,7 +56,7 @@ function toEditableDays(
   }));
 }
 
-/** Add a plan (design 03.04) — import, build manually, or let the coach write one. */
+/** Add a separate plan by importing, building manually, or using the coach. */
 export default function ImportPlanScreen() {
   const params = useLocalSearchParams<{ mode?: string }>();
   const api = usePlansApi();
@@ -79,7 +79,7 @@ export default function ImportPlanScreen() {
 
   const startManual = useCallback(() => goPreview([emptyDay()], "manual"), [goPreview]);
 
-  // `?mode=manual` (e.g. the Plan tab's "Build manually") goes straight to the editor.
+  // `?mode=manual` opens the editor for a new separate plan.
   useEffect(() => {
     if (params.mode === "manual" && !startedManual.current) {
       startedManual.current = true;
@@ -113,22 +113,21 @@ export default function ImportPlanScreen() {
     setLoading(true);
     setError(null);
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "*/*",
-        copyToCacheDirectory: true,
+      const result = await File.pickFileAsync({
+        mimeTypes: ["application/pdf", "text/plain", "text/markdown"],
       });
-      if (result.canceled || !result.assets?.length) {
+      if (result.canceled || !result.result) {
         setLoading(false);
         return;
       }
-      const file = result.assets[0];
+      const file = result.result;
       if (file.size != null && file.size > MAX_PLAN_FILE_BYTES) {
         setError(`That file is too large. Maximum size is ${MAX_PLAN_FILE_MB} MB.`);
         setLoading(false);
         return;
       }
-      const lower = (file.name ?? "").toLowerCase();
-      const mime = file.mimeType ?? "";
+      const lower = file.name.toLowerCase();
+      const mime = file.type ?? "";
       const looksPdf = mime === "application/pdf" || lower.endsWith(".pdf");
       const looksText = mime === "text/plain" || lower.endsWith(".txt") || lower.endsWith(".md");
       if (!looksPdf && !looksText) {
@@ -136,10 +135,21 @@ export default function ImportPlanScreen() {
         setLoading(false);
         return;
       }
+
+      // Read through the persisted Storage Access Framework URI while we still
+      // have the picker's grant. This also makes local file errors distinct from
+      // network failures before FormData serialization starts.
+      let bytes: Uint8Array;
+      try {
+        bytes = await file.bytes();
+      } catch {
+        setError("Couldn't read that file on this device. Choose it again and retry.");
+        return;
+      }
       const formData = new FormData();
       formData.append(
         "file",
-        filePart(file.uri, file.name ?? "plan", looksPdf ? "application/pdf" : "text/plain"),
+        filePart(file.uri, file.name || "plan", looksPdf ? "application/pdf" : "text/plain", bytes),
       );
       const parsed = await api.parsePlanPdfForm(formData);
       goPreview(toEditableDays(parsed.days), "ai_parsed", parsed.rationale ?? undefined);
@@ -150,9 +160,13 @@ export default function ImportPlanScreen() {
       }
       if (err instanceof ApiError) {
         if (err.status === 0) {
-          setError("Couldn't reach the server. Check your connection and try again.");
+          setError(
+            err.message.toLowerCase().includes("timed out")
+              ? "The plan server took too long to respond. Make sure the backend is running, then try again."
+              : "Can't reach the plan server. Start the backend on your computer and make sure your phone is on the same network.",
+          );
         } else if (err.status === 422) {
-          setError("Couldn't parse that PDF — try pasting plain text, or build the plan manually.");
+          setError(err.message || "Couldn't parse that PDF — try pasting plain text, or build the plan manually.");
         } else {
           setError(err.message || "Couldn't parse that PDF.");
         }

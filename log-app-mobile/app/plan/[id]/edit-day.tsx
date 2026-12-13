@@ -84,6 +84,7 @@ export default function EditDayScreen() {
   }
 
   const save = async () => {
+    if (saving) return;
     if (!current.day_name.trim()) {
       setError("Give the day a name.");
       return;
@@ -154,17 +155,18 @@ export default function EditDayScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.editorScroll} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <ScreenHeader
           variant="detail"
           title="Edit Day"
           onBack={() => router.back()}
-          right={<Button label="Save" size="sm" onPress={save} loading={saving} />}
         />
 
         {error ? <Banner tone="danger" message={error} /> : null}
 
-        <PlanDaysEditor days={[current]} onChange={(next) => setEdited(next[0] ?? current)} />
+        <View pointerEvents={saving ? "none" : "auto"}>
+          <PlanDaysEditor days={[current]} onChange={(next) => setEdited(next[0] ?? current)} />
+        </View>
 
         <Button
           label="Discard changes"
@@ -177,6 +179,9 @@ export default function EditDayScreen() {
           }
         />
       </ScrollView>
+      <View style={styles.saveBar}>
+        <Button label="Save workout" icon="checkmark" onPress={save} loading={saving} />
+      </View>
     </View>
   );
 }
@@ -186,5 +191,7 @@ const useStyles = makeUseStyles((t) =>
     container: { flex: 1, backgroundColor: t.colors.bg },
     padded: { padding: spacing.screen },
     scroll: { padding: spacing.screen, paddingBottom: spacing.xxxl, gap: spacing.lg },
+    editorScroll: { flex: 1 },
+    saveBar: { paddingHorizontal: spacing.screen, paddingVertical: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border, backgroundColor: t.colors.bg },
   }),
 );

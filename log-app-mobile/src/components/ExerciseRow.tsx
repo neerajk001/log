@@ -29,7 +29,7 @@ import type {
 } from "../api/types";
 import { successTick } from "../hooks/useHaptics";
 import { SegmentedControl, StepField } from "./ui/controls";
-import { IconBadge, Tag } from "./ui/primitives";
+import { Tag } from "./ui/primitives";
 
 type RowStatus = "idle" | "editing" | "saving" | "error" | "saved";
 
@@ -155,7 +155,7 @@ export function ExerciseRow({
   expanded?: boolean;
   onToggle?: () => void;
   onAddSet?: (data: LiftLogCreate) => Promise<LiftLog>;
-  onDeleteSet?: (id: string) => void;
+  onDeleteSet?: (id: string) => Promise<boolean>;
   logsLoading?: boolean;
   pendingIds?: Set<string>;
 }) {
@@ -257,10 +257,10 @@ export function ExerciseRow({
       if (!onAddSet || !date) return Promise.resolve();
 
       const draft = draftsRef.current.find((entry) => entry.key === key);
-      if (!draft) return Promise.resolve();
+      if (!draft || draft.status === "saved" || draft.status === "saving") return Promise.resolve();
       // Blur only saves rows the athlete actually touched; prefilled values are
       // placeholders until then.
-      if (!force && !draft.touched) return Promise.resolve();
+      if (!force && (!draft.touched || draft.status !== "editing")) return Promise.resolve();
       const bodyweight = loadModeRef.current === "bw";
       const parsedWeight = parsePositiveNumber(draft.weight.trim(), 9999);
       const parsedPosition = parsePositiveInt(draft.position.trim(), 999);
@@ -344,7 +344,7 @@ export function ExerciseRow({
     (key: string, patch: Partial<Pick<Draft, "weight" | "reps" | "position">>) => {
       applyDrafts((current) =>
         current.map((entry) => {
-          if (entry.key !== key) return entry;
+          if (entry.key !== key || entry.status === "saving" || entry.status === "saved") return entry;
           // Keep requestId stable across retries so a timeout-retry replays the
           // same idempotent request instead of logging the set twice (matches
           // quick-log in app/(tabs)/lift.tsx and useLiftLogs dedup by id).
@@ -397,8 +397,9 @@ export function ExerciseRow({
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            onDeleteSet(id);
-            onConfirmed?.();
+            void onDeleteSet(id).then(deleted => {
+              if (deleted) onConfirmed?.();
+            }).catch(() => { /* The lift hook restores the entry and reports the error. */ });
           },
         },
       ]);
@@ -412,7 +413,7 @@ export function ExerciseRow({
       confirmDelete(draft.requestId, () =>
         applyDrafts((current) =>
           current.map((entry) =>
-            entry.key === draft.key ? { ...entry, status: "idle" } : entry,
+            entry.key === draft.key ? makeDraft(entry.ordinal, entry.weight, entry.reps, entry.position) : entry,
           ),
         ),
       ),
@@ -427,6 +428,7 @@ export function ExerciseRow({
     () => logged.filter((entry) => !activeRequestIds.has(entry.id)),
     [activeRequestIds, logged],
   );
+  const complete = confirmedLogged.length >= sets;
   const canExpand = !!onToggle;
   const bodyweight = !plateMode && loadMode === "bw";
   const targetText = plateMode
@@ -443,30 +445,31 @@ export function ExerciseRow({
     <View style={[styles.card, expanded && styles.cardOpen]}>
       <Pressable
         accessibilityRole={canExpand ? "button" : undefined}
+        accessibilityState={{ expanded }}
         onPress={canExpand ? onToggle : undefined}
         style={({ pressed }) => [styles.row, pressed && canExpand ? styles.pressed : null]}
       >
-        <View style={styles.index}>
-          <Text style={styles.indexText}>{index}</Text>
+        <View style={[styles.index, (complete || expanded) && { backgroundColor: colors.primarySoft }]}>
+          {complete ? <Ionicons name="checkmark" size={20} color={colors.primary} /> :
+            <Text style={[styles.indexText, expanded && { color: colors.primary }]}>{index}</Text>}
         </View>
-
-        <IconBadge name="barbell" bg={colors.surfaceAlt} color={colors.textDim} size={44} rounded={false} />
-
         <View style={styles.body}>
-          <Text style={[typography.bodyStrong, styles.name]} numberOfLines={1}>
+          <Text style={[typography.bodyStrong, styles.name]} numberOfLines={2}>
             {name}
           </Text>
           <Text style={[typography.small, styles.prescription]} numberOfLines={1}>
             {sets} sets × {reps} reps
             {targetText ? `  ·  ${targetText}` : ""}
-            {doneCount > 0 ? `  ·  ${doneCount} logged` : ""}
           </Text>
-          <View style={styles.tags}>
+          {expanded ? <View style={styles.tags}>
             {muscle ? <Tag label={muscle} bg={muscleStyle.bg} text={muscleStyle.text} /> : null}
             <Tag label={type} bg={typeTagStyle(type, tagTheme).bg} text={typeTagStyle(type, tagTheme).text} />
-          </View>
+          </View> : null}
         </View>
-
+        <Text accessibilityLabel={`${doneCount} of ${sets} sets logged`}
+          style={[typography.small, doneCount > 0 && { color: colors.primary }]}>
+          {doneCount}/{sets}
+        </Text>
         {canExpand ? (
           <Ionicons
             name={expanded ? "chevron-up" : "chevron-down"}
@@ -476,7 +479,7 @@ export function ExerciseRow({
         ) : null}
       </Pressable>
 
-      {lastSummary ? (
+      {expanded && lastSummary ? (
         <View style={styles.lastBlock}>
           {lastSession ? (
             <Pressable
@@ -682,7 +685,7 @@ export function ExerciseRow({
                     >
                       <Ionicons
                         name="checkmark-circle"
-                        size={26}
+                        size={30}
                         color={
                           canLogDraft(draft, bodyweight, plateMode)
                             ? colors.primary
@@ -811,7 +814,7 @@ const useStyles = makeUseStyles((t) =>
       padding: spacing.md,
       ...shadows.card,
     },
-    cardOpen: { borderColor: t.colors.primary },
+    cardOpen: { borderColor: t.colors.primary, borderWidth: 1 },
     row: {
       flexDirection: "row",
       alignItems: "center",
@@ -819,9 +822,9 @@ const useStyles = makeUseStyles((t) =>
     },
     pressed: { opacity: 0.85 },
     index: {
-      width: 24,
-      height: 24,
-      borderRadius: 12,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
       backgroundColor: t.colors.surfaceAlt,
       alignItems: "center",
       justifyContent: "center",
@@ -936,7 +939,7 @@ const useStyles = makeUseStyles((t) =>
     },
     setBadgeText: { fontSize: 13, fontWeight: "700", color: t.colors.textDim },
     x: { fontSize: 15, fontWeight: "600", color: t.colors.textMuted },
-    tick: { padding: 2 },
+    tick: { minHeight: 44, justifyContent: "center", paddingHorizontal: 2 },
     retryRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
     errorText: { ...t.typography.caption, color: t.colors.danger, flex: 1 },
     retryText: { fontSize: 13, fontWeight: "700", color: t.colors.primary },

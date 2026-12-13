@@ -1,9 +1,10 @@
 import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { makeUseStyles, useTheme } from "../../src/theme/ThemeContext";
-import { spacing } from "../../src/theme/spacing";
+import { radii, spacing } from "../../src/theme/spacing";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { Banner, Button, Card, ErrorState, LoadingState } from "../../src/components/ui/primitives";
 import type { IoniconName } from "../../src/components/ui/primitives";
@@ -150,7 +151,7 @@ function PlanBuilderWizard({
   initial: CoachProfile | null;
   onSave: (data: CoachProfileInput) => Promise<CoachProfile>;
 }) {
-  const { typography } = useTheme();
+  const { colors, typography } = useTheme();
   const styles = useStyles();
   const coachApi = useCoachApi();
   const { isLocked } = useEntitlement();
@@ -168,6 +169,8 @@ function PlanBuilderWizard({
   const [dietNotes, setDietNotes] = useState(initial?.diet_notes ?? "");
   const [injuries, setInjuries] = useState(initial?.injuries ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ weight?: string; target?: string; height?: string }>({});
 
   const [reading, setReading] = useState<PhysiqueReading | null>(null);
   const [busy, setBusy] = useState<null | "save" | "plan" | "photo">(null);
@@ -189,7 +192,22 @@ function PlanBuilderWizard({
     [goals, experience, equipment, daysPerWeek, weight, target, height, dietNotes, injuries, notes],
   );
 
+  const validateMeasurements = useCallback(() => {
+    const errors = {
+      weight: weight.trim() && parsePositiveNumber(weight.trim(), 999) == null
+        ? "Enter a positive weight up to 999 kg, or clear the field." : undefined,
+      target: target.trim() && parsePositiveNumber(target.trim(), 999) == null
+        ? "Enter a positive target up to 999 kg, or clear the field." : undefined,
+      height: height.trim() && parsePositiveInt(height.trim(), 300) == null
+        ? "Enter a whole height in cm up to 300, or clear the field." : undefined,
+    };
+    setFieldErrors(errors);
+    if (errors.height) setShowMoreDetails(true);
+    return !errors.weight && !errors.target && !errors.height;
+  }, [height, target, weight]);
+
   const onSavePress = useCallback(async () => {
+    if (busy || !validateMeasurements()) return;
     setBusy("save");
     setError(null);
     try {
@@ -200,9 +218,16 @@ function PlanBuilderWizard({
     } finally {
       setBusy(null);
     }
-  }, [onSave, payload]);
+  }, [busy, onSave, payload, validateMeasurements]);
 
   const onGeneratePlan = useCallback(async () => {
+    if (busy) return;
+    if (goals.length === 0) {
+      setError("Choose at least one goal before generating your plan.");
+      setStep(1);
+      return;
+    }
+    if (!validateMeasurements()) return;
     // Out of free plans this month: the paywall is the honest next step.
     if (isLocked("plan_generate")) {
       router.navigate("/paywall" as never);
@@ -232,7 +257,7 @@ function PlanBuilderWizard({
     } finally {
       setBusy(null);
     }
-  }, [onSave, payload, coachApi, goals, notes, isLocked]);
+  }, [busy, onSave, payload, coachApi, goals, notes, isLocked, validateMeasurements]);
 
   const onPickPhoto = useCallback(
     async (source: PhotoSource) => {
@@ -308,6 +333,9 @@ function PlanBuilderWizard({
       }
     >
       {error ? <Banner tone="danger" message={error} /> : null}
+      {step === 1 && isLocked("plan_generate") ? (
+        <Banner tone="info" message="Plan generation currently requires Pro. You can still save your coaching preferences here." />
+      ) : null}
 
       {step === 1
         ? GOALS.map((g) => (
@@ -372,6 +400,20 @@ function PlanBuilderWizard({
 
       {step === 3 ? (
         <>
+          <Card style={styles.summary}>
+            <View style={styles.summaryHeading}>
+              <Ionicons name="checkmark-circle-outline" size={20} color={colors.primary} />
+              <Text style={typography.bodyStrong}>Plan preferences</Text>
+            </View>
+            <Text style={typography.small}>
+              {goals.length ? orderGoals(goals).join(" · ") : "No goal selected"}
+            </Text>
+            <Text style={typography.small}>
+              {[experience, daysPerWeek ? `${daysPerWeek} days per week` : null, equipment]
+                .filter(Boolean).join(" · ") || "No training preferences selected"}
+            </Text>
+          </Card>
+
           <View style={styles.row}>
             <TextField
               label="Weight (kg)"
@@ -380,6 +422,7 @@ function PlanBuilderWizard({
               keyboardType="numeric"
               placeholder="80"
               style={styles.flex}
+              error={fieldErrors.weight}
             />
             <TextField
               label="Target (kg)"
@@ -388,53 +431,34 @@ function PlanBuilderWizard({
               keyboardType="numeric"
               placeholder="75"
               style={styles.flex}
+              error={fieldErrors.target}
             />
           </View>
 
-          <TextField
-            label="Height (cm)"
-            value={height}
-            onChangeText={setHeight}
-            keyboardType="numeric"
-            placeholder="180"
-          />
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showMoreDetails }}
+            onPress={() => setShowMoreDetails(open => !open)} style={styles.moreToggle}>
+            <View style={styles.moreCopy}>
+              <Text style={typography.bodyStrong}>More about you</Text>
+              <Text style={typography.small}>Optional details for a more tailored plan</Text>
+            </View>
+            <Ionicons name={showMoreDetails ? "chevron-up" : "chevron-down"} size={18} color={colors.textDim} />
+          </Pressable>
 
-          <TextField
-            label="Diet approach / targets (optional)"
-            value={dietNotes}
-            onChangeText={setDietNotes}
-            placeholder="e.g. 2200 kcal, 160 g protein"
-            multiline
-            autoCapitalize="sentences"
-          />
-
-          <TextField
-            label="Injuries or limitations (optional)"
-            value={injuries}
-            onChangeText={setInjuries}
-            placeholder="e.g. cranky right shoulder"
-            multiline
-            autoCapitalize="sentences"
-          />
-
-          <TextField
-            label="Anything else about your goal? (optional)"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Describe what you want to achieve…"
-            multiline
-            autoCapitalize="sentences"
-          />
-
-          <Button
-            label="Add a body photo (optional)"
-            icon="camera-outline"
-            variant="outline"
-            onPress={choosePhoto}
-            loading={busy === "photo"}
-            disabled={busy != null}
-          />
-          {reading ? (
+          {showMoreDetails ? (
+            <>
+              <TextField label="Height (cm)" value={height} onChangeText={setHeight}
+                keyboardType="numeric" placeholder="180" error={fieldErrors.height} />
+              <TextField label="Diet approach / targets" value={dietNotes} onChangeText={setDietNotes}
+                placeholder="e.g. 2200 kcal, 160 g protein" multiline autoCapitalize="sentences" />
+              <TextField label="Injuries or limitations" value={injuries} onChangeText={setInjuries}
+                placeholder="e.g. cranky right shoulder" multiline autoCapitalize="sentences" />
+              <TextField label="Anything else about your goal?" value={notes} onChangeText={setNotes}
+                placeholder="Describe what you want to achieve…" multiline autoCapitalize="sentences" />
+              <Button label="Add a body photo" icon="camera-outline" variant="outline"
+                onPress={choosePhoto} loading={busy === "photo"} disabled={busy != null} />
+            </>
+          ) : null}
+          {showMoreDetails && reading ? (
             <Card style={styles.analysis}>
               <Text style={typography.bodyStrong}>{"Coach's read on your photo"}</Text>
               {reading.headline ? <Text style={typography.body}>{reading.headline}</Text> : null}
@@ -473,6 +497,12 @@ const useStyles = makeUseStyles((t) =>
     row: { flexDirection: "row", gap: spacing.sm },
     flex: { flex: 1 },
     analysis: { gap: spacing.sm },
+    summary: { gap: spacing.xs },
+    summaryHeading: { flexDirection: "row", alignItems: "center", gap: spacing.xs, marginBottom: spacing.xs },
+    moreToggle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md,
+      borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.border, borderRadius: radii.lg,
+      padding: spacing.md, backgroundColor: t.colors.surface },
+    moreCopy: { flex: 1, gap: 2 },
     privacyNote: { color: t.colors.textMuted },
   }),
 );

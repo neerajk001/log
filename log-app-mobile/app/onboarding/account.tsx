@@ -25,32 +25,37 @@ export default function AccountScreen() {
 
       <View style={styles.center}>
         <Image source={EMBLEM} style={styles.emblem} />
-        <Text style={styles.wordmark}>Repora</Text>
-        <Text style={styles.tagline}>TRACK. IMPROVE. EVOLVE.</Text>
+        <Text style={styles.wordmark}>Start tracking</Text>
+        <Text style={styles.description}>Create an account to save your meals, lifts and progress.</Text>
       </View>
 
       <View style={[styles.actions, { paddingBottom: insets.bottom + spacing.lg }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Sign in with Google"
+          accessibilityLabel="Continue with Google"
           onPress={() =>
             router.replace({ pathname: "/sign-in", params: { method: "google" } } as never)
           }
           style={({ pressed }) => [styles.cta, pressed ? styles.pressed : null]}
         >
-          <Text style={styles.ctaLabel}>Sign in with Google</Text>
+          <Text style={styles.ctaLabel}>Continue with Google</Text>
           <Ionicons name="arrow-forward" size={18} color={ON_MINT} />
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Sign in with Email"
+          accessibilityLabel="Create account with email"
           onPress={() =>
-            router.replace({ pathname: "/sign-in", params: { method: "email" } } as never)
+            router.replace({ pathname: "/sign-in", params: { method: "email", mode: "signup" } } as never)
           }
           style={({ pressed }) => [styles.secondary, pressed ? styles.pressed : null]}
         >
-          <Text style={styles.secondaryLabel}>Sign in with Email</Text>
+          <Text style={styles.secondaryLabel}>Create account with email</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button"
+          onPress={() => router.replace({ pathname: "/sign-in", params: { method: "email", mode: "signin" } } as never)}
+          style={({ pressed }) => [styles.signIn, pressed && styles.pressed]}>
+          <Text style={styles.signInLabel}>Already have an account? <Text style={styles.signInStrong}>Sign in</Text></Text>
         </Pressable>
       </View>
     </View>
@@ -59,10 +64,10 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: INK, paddingHorizontal: spacing.lg },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
-  emblem: { width: 150, height: 150, borderRadius: 75 },
-  wordmark: { color: TEXT, fontSize: 46, fontWeight: "700", letterSpacing: 0.5, marginTop: spacing.md },
-  tagline: { color: MINT, fontSize: 12, fontWeight: "700", letterSpacing: 3 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md },
+  emblem: { width: 112, height: 112, borderRadius: 56 },
+  wordmark: { color: TEXT, fontSize: 30, fontWeight: "700", letterSpacing: -0.5, marginTop: spacing.md },
+  description: { color: "#AFB7B3", fontSize: 15, lineHeight: 22, textAlign: "center", maxWidth: 300 },
 
   actions: { gap: spacing.sm },
   pressed: { opacity: 0.9 },
@@ -84,7 +89,9 @@ const styles = StyleSheet.create({
     borderColor: LINE,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: spacing.md,
   },
   secondaryLabel: { color: TEXT, fontSize: 16, fontWeight: "600" },
+  signIn: { minHeight: 48, alignItems: "center", justifyContent: "center" },
+  signInLabel: { color: "#AFB7B3", fontSize: 14 },
+  signInStrong: { color: MINT, fontWeight: "700" },
 });

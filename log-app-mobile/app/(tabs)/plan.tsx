@@ -46,14 +46,14 @@ export default function PlanScreen() {
           right={
             <>
               <Button
-                label="Import"
+                label="Add plan"
                 icon="sparkles-outline"
                 variant="outline"
                 size="sm"
                 onPress={() => router.navigate("/plan/import" as never)}
               />
               <Button
-                label="Edit"
+                label="Manage"
                 icon="create-outline"
                 variant="outline"
                 size="sm"
@@ -94,10 +94,7 @@ export default function PlanScreen() {
           </EmptyState>
         ) : (
           <>
-            <Pressable
-              style={styles.planCard}
-              onPress={() => router.navigate({ pathname: "/plan/options", params: { id: activePlan.id } } as never)}
-            >
+            <View style={styles.planCard}>
               <IconBadge name="barbell" bg={colors.primarySoft} color={colors.primary} size={40} rounded={false} />
               <View style={styles.planText}>
                 <View style={styles.planTitleRow}>
@@ -115,8 +112,16 @@ export default function PlanScreen() {
                   {activePlan.source === "ai_parsed" ? "AI parsed" : "Manual"}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Manage plans"
+                onPress={() => router.navigate({ pathname: "/plan/options", params: { id: activePlan.id } } as never)}
+                hitSlop={10}
+                style={styles.manageButton}
+              >
+                <Ionicons name="ellipsis-horizontal" size={20} color={colors.textMuted} />
+              </Pressable>
+            </View>
 
             {activePlan.rationale ? (
               <Card style={styles.whyCard}>
@@ -128,15 +133,8 @@ export default function PlanScreen() {
               </Card>
             ) : null}
 
-            <AskCoachRow
-              agent="training"
-              label="Ask the coach to change my plan"
-              hint="Swap exercises, adjust sets, switch plans"
-              question="About my plan — "
-            />
-
             <View style={styles.section}>
-              <SectionHeader title="Workout Days" />
+              <SectionHeader title="Your week" />
               <View style={styles.list}>
                 {days.map((day, i) => {
                   const accent = ACCENTS[i % ACCENTS.length];
@@ -157,15 +155,31 @@ export default function PlanScreen() {
                             {day.day_name}
                           </Text>
                           <Text style={typography.small} numberOfLines={1}>
-                            {muscles.length > 0 ? muscles.join(" • ") : `${day.exercises.length} exercises`}
+                            {muscles.length > 0 ? muscles.join(" · ") : "Workout"}
                           </Text>
                         </View>
+                        <Text style={styles.exerciseCount}>{day.exercises.length}</Text>
                         <Ionicons
                           name={open ? "chevron-up" : "chevron-down"}
                           size={18}
                           color={colors.textMuted}
                         />
                       </Pressable>
+
+                      {!open ? (
+                        <View style={styles.preview}>
+                          <Text style={styles.previewText} numberOfLines={1}>
+                            {day.exercises.slice(0, 2).map((exercise) => exercise.name).join("  ·  ")}
+                            {day.exercises.length > 2 ? `  +${day.exercises.length - 2}` : ""}
+                          </Text>
+                          <Pressable accessibilityRole="button" onPress={() => router.navigate({
+                            pathname: "/plan/[id]/edit-day",
+                            params: { id: activePlan.id, dayId: day.id },
+                          } as never)} hitSlop={8}>
+                            <Text style={styles.directEdit}>Edit day</Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
 
                       {open ? (
                         <View style={styles.dayBody}>
@@ -191,12 +205,6 @@ export default function PlanScreen() {
                           </View>
 
                           <View style={styles.dayActions}>
-                            <AskCoachRow
-                              agent="training"
-                              compact
-                              label="Ask the coach about this day"
-                              question={`About my ${day.day_name} day — `}
-                            />
                             <Pressable
                               accessibilityRole="button"
                               onPress={() =>
@@ -209,8 +217,14 @@ export default function PlanScreen() {
                               style={styles.editDay}
                             >
                               <Ionicons name="create-outline" size={15} color={colors.primary} />
-                              <Text style={styles.editDayText}>Edit day</Text>
+                              <Text style={styles.editDayText}>Edit this workout</Text>
                             </Pressable>
+                            <AskCoachRow
+                              agent="training"
+                              compact
+                              label="Ask coach"
+                              question={`About my ${day.day_name} day — `}
+                            />
                           </View>
                         </View>
                       ) : null}
@@ -219,6 +233,13 @@ export default function PlanScreen() {
                 })}
               </View>
             </View>
+
+            <AskCoachRow
+              agent="training"
+              label="Ask the coach to change my plan"
+              hint="Swap exercises, adjust sets, switch plans"
+              question="About my plan — "
+            />
           </>
         )}
       </ScrollView>
@@ -241,6 +262,7 @@ const useStyles = makeUseStyles((t) =>
       padding: spacing.md,
     },
     planText: { flex: 1, gap: 3 },
+    manageButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
     planTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     activePill: {
       backgroundColor: t.colors.successSoft,
@@ -264,6 +286,10 @@ const useStyles = makeUseStyles((t) =>
     dayHeader: { flexDirection: "row", alignItems: "center", gap: spacing.md },
     dayText: { flex: 1, gap: 2 },
     dayBody: { marginTop: spacing.md, gap: spacing.sm },
+    exerciseCount: { ...t.typography.caption, color: t.colors.textMuted, minWidth: 20, textAlign: "right" },
+    preview: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, paddingLeft: 52, paddingTop: spacing.sm },
+    previewText: { ...t.typography.caption, color: t.colors.textDim, flex: 1 },
+    directEdit: { ...t.typography.caption, color: t.colors.primary, fontWeight: "700" },
     exercises: { gap: spacing.sm },
     exerciseRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
     exIndex: {
