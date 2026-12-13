@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { makeUseStyles, useTheme } from "../../theme/ThemeContext";
 import { spacing } from "../../theme/spacing";
-import { Button, Card, EmptyState, IconBadge, SectionHeader } from "../ui/primitives";
+import { Card } from "../ui/primitives";
 import { formatLiftSet } from "../../utils/plate";
 import type { LiftLog } from "../../api/types";
 
@@ -39,10 +39,8 @@ function topSet(sets: LiftLog[]): LiftLog {
  */
 export function RecentLiftsRow({
   groups,
-  onAddLift,
 }: {
   groups: LiftGroup[];
-  onAddLift: () => void;
 }) {
   const { colors, typography } = useTheme();
   const styles = useStyles();
@@ -53,88 +51,80 @@ export function RecentLiftsRow({
   const toggle = (name: string) =>
     setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
 
+  if (!groups.length) return null;
+
   return (
     <View style={styles.section}>
-      <SectionHeader title="Recent Lifts" />
-      {groups.length === 0 ? (
-        <EmptyState compact icon="barbell-outline" title="No lifts logged yet." subtitle="Log your sets directly.">
-          <Button label="Add Lift" icon="add" onPress={onAddLift} />
-        </EmptyState>
-      ) : (
-        <>
-          <View style={styles.list}>
-            {visible.map((g) => {
-              const top = topSet(g.sets);
-              const isOpen = !!expanded[g.name];
-              return (
-                <Card key={g.name} padded={false} style={styles.liftCard}>
-                  <Pressable
-                    onPress={() => toggle(g.name)}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: isOpen }}
-                    accessibilityLabel={`${g.name}, ${g.sets.length} sets`}
-                    style={({ pressed }) => [styles.liftRow, pressed && styles.pressed]}
-                  >
-                    <IconBadge name="barbell" bg={colors.greenSoft} color={colors.green} size={38} rounded={false} />
-                    <View style={styles.liftText}>
-                      <Text style={typography.bodyStrong} numberOfLines={1}>
-                        {g.name}
-                      </Text>
-                      <Text style={[typography.small, styles.liftMeta]} numberOfLines={1}>
-                        {formatLiftSet(top)} · {g.sets.length} {g.sets.length === 1 ? "set" : "sets"}
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={isOpen ? "chevron-up" : "chevron-down"}
-                      size={16}
-                      color={colors.textMuted}
-                    />
-                  </Pressable>
+      <View style={styles.list}>
+        {visible.map((g) => {
+          const top = topSet(g.sets);
+          const isOpen = !!expanded[g.name];
+          return (
+            <Card key={g.name} padded={false} style={styles.liftCard}>
+              <Pressable
+                onPress={() => toggle(g.name)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isOpen }}
+                accessibilityLabel={`${g.name}, ${g.sets.length} sets`}
+                style={({ pressed }) => [styles.liftRow, pressed && styles.pressed]}
+              >
+                <View style={styles.liftText}>
+                  <Text style={typography.bodyStrong} numberOfLines={1}>
+                    {g.name}
+                  </Text>
+                  <Text style={[typography.small, styles.liftMeta]} numberOfLines={1}>
+                    {formatLiftSet(top)} · {g.sets.length} {g.sets.length === 1 ? "set" : "sets"}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={isOpen ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={colors.textMuted}
+                />
+              </Pressable>
 
-                  {isOpen ? (
-                    <View style={styles.sets}>
-                      {g.sets.map((set, i) => (
-                        <View key={set.id} style={styles.setRow}>
-                          <Text style={styles.setLabel}>Set {i + 1}</Text>
-                          <Text style={styles.setValue}>{formatLiftSet(set)}</Text>
-                        </View>
-                      ))}
+              {isOpen ? (
+                <View style={styles.sets}>
+                  {g.sets.map((set, i) => (
+                    <View key={set.id} style={styles.setRow}>
+                      <Text style={styles.setLabel}>Set {i + 1}</Text>
+                      <Text style={styles.setValue}>{formatLiftSet(set)}</Text>
                     </View>
-                  ) : null}
-                </Card>
-              );
-            })}
-          </View>
+                  ))}
+                </View>
+              ) : null}
+            </Card>
+          );
+        })}
+      </View>
 
-          {groups.length > 3 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={showAll ? "Show fewer lifts" : "View all lifts"}
-              onPress={() => setShowAll((v) => !v)}
-              hitSlop={8}
-              style={({ pressed }) => [styles.viewAll, pressed && styles.viewAllPressed]}
-            >
-              <Text style={styles.viewAllText}>
-                {showAll ? "Show less" : "View all"}
-              </Text>
-              <Ionicons
-                name={showAll ? "chevron-up" : "chevron-down"}
-                size={15}
-                color={colors.primary}
-              />
-            </Pressable>
-          ) : null}
-        </>
-      )}
+      {groups.length > 3 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={showAll ? "Show fewer lifts" : "View all lifts"}
+          onPress={() => setShowAll((v) => !v)}
+          hitSlop={8}
+          style={({ pressed }) => [styles.viewAll, pressed && styles.viewAllPressed]}
+        >
+          <Text style={styles.viewAllText}>
+            {showAll ? "Show less" : "View all"}
+          </Text>
+          <Ionicons
+            name={showAll ? "chevron-up" : "chevron-down"}
+            size={15}
+            color={colors.primary}
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
-    section: { marginTop: spacing.xxl },
-    list: { gap: spacing.sm },
-    liftCard: { borderColor: t.colors.cardBorder, overflow: "hidden" },
+    section: { marginTop: spacing.sm },
+    list: { gap: 0 },
+    liftCard: { borderWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderRadius: 0, borderColor: t.colors.border, backgroundColor: t.colors.bg, overflow: "hidden" },
     liftRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md },
     liftText: { flex: 1, gap: 2, minWidth: 0 },
     liftMeta: { color: t.colors.textDim },

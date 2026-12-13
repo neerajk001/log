@@ -3,17 +3,17 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { router, type ErrorBoundaryProps } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { makeUseStyles, useTheme } from "../../src/theme/ThemeContext";
-import { spacing } from "../../src/theme/spacing";
+import { layout, spacing } from "../../src/theme/spacing";
 import { MetricCard } from "../../src/components/MetricCard";
 import { AppDrawer } from "../../src/components/AppDrawer";
 import { ActivitySheet } from "../../src/components/ActivitySheet";
 import { CalendarSheet } from "../../src/components/CalendarSheet";
 import { MealSheet } from "../../src/components/MealSheet";
+import { MealPhotoSheet } from "../../src/components/MealPhotoSheet";
 import { MealsSheet } from "../../src/components/MealsSheet";
 import { TodayHeader } from "../../src/components/home/TodayHeader";
 import { TodayPlanCard } from "../../src/components/home/TodayPlanCard";
 import { NutritionCard } from "../../src/components/home/NutritionCard";
-import { MealsCard } from "../../src/components/home/MealsCard";
 import { RecentLiftsRow } from "../../src/components/home/RecentLiftsRow";
 import {
   SectionHeader,
@@ -53,6 +53,7 @@ export default function TodayScreen() {
   const [activityOpen, setActivityOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [mealsOpen, setMealsOpen] = useState(false);
+  const [mealDraftDate, setMealDraftDate] = useState<string | null>(null);
   const [editingMeal, setEditingMeal] = useState<MealLog | null>(null);
 
   const {
@@ -136,12 +137,14 @@ export default function TodayScreen() {
   const goPlan = useCallback(() => {
     router.navigate("/(tabs)/plan" as never);
   }, []);
-  const goLogMeal = useCallback(() => {
+  const goLogMeal = useCallback(() => setMealDraftDate(activeDate), [activeDate]);
+  const goTypeMeal = (date: string) => {
+    setMealDraftDate(null);
     router.navigate({
       pathname: "/coach/chat",
-      params: { agent: "meal", q: "", date: activeDate, fresh: "" },
+      params: { agent: "meal", q: "", date, fresh: "" },
     } as never);
-  }, [activeDate]);
+  };
 
   // Pull-to-refresh owns its own spinner: coupling it to the slowest section's
   // load state (refreshing = OR of all loadings) pinned the indicator on screen
@@ -230,6 +233,8 @@ export default function TodayScreen() {
       >
         <TodayHeader
           date={activeDate}
+          today={today}
+          onSelect={setActiveDate}
           onMenu={() => setDrawerOpen(true)}
           onCalendar={() => setCalendarOpen(true)}
           onSettings={() => router.navigate("/settings" as never)}
@@ -255,6 +260,10 @@ export default function TodayScreen() {
         {profile?.meal_tracking_enabled !== false ? (
           <View style={styles.block}>
             <NutritionCard
+              key={activeDate}
+              meals={meals}
+              onLogMeal={goLogMeal}
+              onSettings={() => router.navigate("/settings" as never)}
               loggedCalories={loggedCalories}
               calorieTarget={calorieTarget}
               loggedProtein={loggedProtein}
@@ -267,48 +276,29 @@ export default function TodayScreen() {
           </View>
         ) : null}
 
-        {profile?.meal_tracking_enabled !== false ? (
-          <View style={styles.block}>
-            <MealsCard
-              meals={meals}
-              onOpenMeals={() => setMealsOpen(true)}
-              onLogMeal={goLogMeal}
-            />
-          </View>
-        ) : null}
-
-        {day ? (
-          <TodayPlanCard
-            dayName={day.day_name}
-            exerciseCount={day.exercises.length}
-            totalSets={day.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)}
-            onLogLift={() => goLiftDay(day.id)}
-            onViewPlan={goPlan}
-          />
-        ) : null}
+        <TodayPlanCard
+          day={day}
+          loggedSets={lifts.length}
+          onLogLift={day ? () => goLiftDay(day.id) : goLift}
+          onViewPlan={goPlan}
+        />
 
         {liftsLoading && lifts.length === 0 ? (
           <LoadingState label="Loading lifts…" />
         ) : (
-          <RecentLiftsRow key={activeDate} groups={groupedLifts} onAddLift={goLift} />
+          <RecentLiftsRow key={activeDate} groups={groupedLifts} />
         )}
 
         <View style={styles.section}>
           {activitiesLoading && activities.length === 0 ? (
             <LoadingState label="Loading activity…" />
           ) : activities.length === 0 ? (
-            <Card style={styles.activityEmpty}>
-              <IconBadge name="walk-outline" bg={colors.tealSoft} color={colors.teal} size={36} rounded={false} />
-              <View style={styles.activityText}>
-                <Text style={typography.bodyStrong} numberOfLines={1}>
-                  Activity
-                </Text>
-                <Text style={typography.small} numberOfLines={1}>
-                  Log your walk, run, cycle or more.
-                </Text>
-              </View>
-              <Button label="Add" icon="add" variant="outline" size="sm" onPress={() => setActivityOpen(true)} />
-            </Card>
+            <Pressable accessibilityRole="button" onPress={() => setActivityOpen(true)}
+              style={({ pressed }) => [styles.activityEmpty, pressed && { opacity: 0.7 }]}>
+              <Ionicons name="walk-outline" size={21} color={colors.textDim} />
+              <Text style={[typography.bodyStrong, styles.activityText]}>Log activity</Text>
+              <Ionicons name="add" size={21} color={colors.primary} />
+            </Pressable>
           ) : (
             <>
               <SectionHeader title="Activity" actionLabel="Add" onAction={() => setActivityOpen(true)} />
@@ -366,7 +356,7 @@ export default function TodayScreen() {
           />
         </View>
 
-        <View style={styles.footerSpace} />
+
       </ScrollView>
 
       <CalendarSheet
@@ -408,6 +398,19 @@ export default function TodayScreen() {
         onSaved={refetchMeals}
       />
 
+      {mealDraftDate ? (
+        <MealPhotoSheet
+          date={mealDraftDate}
+          onClose={() => setMealDraftDate(null)}
+          onSaved={() => { void refetchMeals(); }}
+          onTypeMeal={() => goTypeMeal(mealDraftDate)}
+          onUpgrade={() => {
+            setMealDraftDate(null);
+            router.navigate("/paywall" as never);
+          }}
+        />
+      ) : null}
+
       <AppDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </View>
   );
@@ -416,18 +419,25 @@ export default function TodayScreen() {
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: t.colors.bg },
-    scroll: { padding: spacing.screen, paddingBottom: spacing.xxxl },
+    scroll: {
+      width: "100%",
+      maxWidth: layout.maxWidth,
+      alignSelf: "center",
+      paddingHorizontal: spacing.screen,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.xxxl,
+    },
     block: { marginTop: spacing.xl },
-    section: { marginTop: spacing.xxl },
+    section: { marginTop: spacing.md },
     list: { gap: spacing.sm },
-    footerSpace: { height: spacing.xxl },
+
 
     grid: {
       flexDirection: "row",
       flexWrap: "wrap",
       justifyContent: "space-between",
-      rowGap: spacing.md,
-      marginTop: spacing.xxl,
+      gap: spacing.md,
+      marginTop: spacing.md,
     },
 
     backToday: {
@@ -441,7 +451,7 @@ const useStyles = makeUseStyles((t) =>
     backTodayText: { fontSize: 13, fontWeight: "600", color: t.colors.primary },
 
     activityRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderColor: t.colors.cardBorder },
-    activityEmpty: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+    activityEmpty: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 48, paddingHorizontal: spacing.xs },
     activityText: { flex: 1, gap: 2, minWidth: 0 },
 
     errorWrap: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, padding: spacing.xl },

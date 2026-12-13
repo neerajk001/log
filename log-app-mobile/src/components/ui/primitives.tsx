@@ -1,6 +1,9 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  AccessibilityInfo,
+  Animated,
   ActivityIndicator,
+  Easing,
   Pressable,
   StyleSheet,
   Text,
@@ -215,9 +218,54 @@ export function ProgressBar({ value, max = 1, color }: { value: number; max?: nu
   const { colors } = useTheme();
   const styles = useStyles();
   const pct = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const progress = useRef(new Animated.Value(pct)).current;
+  const previousPct = useRef(pct);
+  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) setReduceMotion(enabled);
+      })
+      .catch(() => {
+        if (mounted) setReduceMotion(false);
+      });
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => {
+      mounted = false;
+      subscription.remove();
+      progress.stopAnimation();
+    };
+  }, [progress]);
+
+  useEffect(() => {
+    if (previousPct.current === pct) return;
+    previousPct.current = pct;
+
+    if (reduceMotion !== false) {
+      progress.setValue(pct);
+      return;
+    }
+
+    const animation = Animated.timing(progress, {
+      toValue: pct,
+      duration: 280,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [pct, progress, reduceMotion]);
+
   return (
     <View style={styles.progressTrack}>
-      <View style={[styles.progressFill, { width: `${pct * 100}%`, backgroundColor: color ?? colors.primary }]} />
+      <Animated.View
+        style={[
+          styles.progressFill,
+          { backgroundColor: color ?? colors.primary, transform: [{ scaleX: progress }] },
+        ]}
+      />
     </View>
   );
 }
@@ -437,7 +485,13 @@ const useStyles = makeUseStyles((t) =>
       backgroundColor: t.colors.chartTrack,
       overflow: "hidden",
     },
-    progressFill: { height: "100%", borderRadius: 3, backgroundColor: t.colors.primary },
+    progressFill: {
+      width: "100%",
+      height: "100%",
+      borderRadius: 3,
+      backgroundColor: t.colors.primary,
+      transformOrigin: "left center",
+    },
 
     listRow: {
       flexDirection: "row",

@@ -10,6 +10,7 @@ export function useCoachSessions() {
   const api = useCoachApi();
   const [sessions, setSessions] = useState<CoachSession[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { begin, isCurrent } = useLatest();
 
@@ -23,6 +24,7 @@ export function useCoachSessions() {
       // in flight; only the newest response commits.
       if (!isCurrent(token)) return;
       setSessions(next);
+      setHasLoaded(true);
     } catch (err) {
       if (!isCurrent(token)) return;
       setError(err instanceof Error ? err.message : "Failed to load your chats");
@@ -55,5 +57,5 @@ export function useCoachSessions() {
     [api, sessions],
   );
 
-  return { sessions, loading, error, remove, refetch: load };
+  return { sessions, loading, hasLoaded, error, remove, refetch: load };
 }

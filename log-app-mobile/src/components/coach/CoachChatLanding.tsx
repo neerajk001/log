@@ -10,20 +10,14 @@ const SUGGESTIONS: Record<AgentId, { text: string; icon: IoniconName }[]> = {
   general: [
     { text: "Give me this week's check-in", icon: "calendar-outline" },
     { text: "Is my protein intake on track?", icon: "restaurant-outline" },
-    { text: "Am I progressing on my lifts?", icon: "bar-chart-outline" },
-    { text: "Should I change my calories?", icon: "disc-outline" },
   ],
   meal: [
     { text: "Is my protein intake on track?", icon: "restaurant-outline" },
     { text: "Am I over my calories today?", icon: "flame-outline" },
-    { text: "What should I eat next?", icon: "leaf-outline" },
-    { text: "How can I hit my protein target?", icon: "bar-chart-outline" },
   ],
   training: [
     { text: "Is my training volume enough?", icon: "barbell-outline" },
     { text: "Am I progressing on my lifts?", icon: "trending-up-outline" },
-    { text: "Should I deload this week?", icon: "refresh-outline" },
-    { text: "How is my recovery looking?", icon: "moon-outline" },
   ],
 };
 
@@ -61,8 +55,6 @@ export function CoachChatLanding({
         </View>
       </View>
 
-      <Text style={styles.tryLabel}>You can try:</Text>
-
       <View style={styles.suggestions}>
         {suggestions.map((item) => (
           <Pressable
@@ -83,7 +75,7 @@ export function CoachChatLanding({
 
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
-    landing: { gap: spacing.lg, paddingTop: spacing.md },
+    landing: { gap: spacing.md, paddingTop: spacing.md },
     pressed: { opacity: 0.7 },
 
     greetingRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
@@ -101,7 +93,6 @@ const useStyles = makeUseStyles((t) =>
     question: { fontSize: 16 },
     body: { color: t.colors.textDim, lineHeight: 19 },
 
-    tryLabel: { ...t.typography.small, color: t.colors.textDim, marginTop: spacing.xs },
     suggestions: { gap: spacing.sm },
     suggestion: {
       minHeight: 48,

@@ -1,0 +1,225 @@
+<!DOCTYPE html><html class="dark" lang="en" style=""><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
+<meta content="mobile_blank" name="shell-type">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "on-primary-fixed": "#002204",
+            "on-secondary": "#0f3722",
+            "on-background": "#e0e3e1",
+            "on-tertiary-fixed": "#191e00",
+            "secondary-container": "#2a5139",
+            "on-secondary-fixed": "#002110",
+            "secondary-fixed": "#c1edcd",
+            "surface-container-high": "#272b2a",
+            "primary-fixed": "#c4edbd",
+            "surface-bright": "#363a39",
+            "on-surface": "#e0e3e1",
+            "error-container": "#93000a",
+            "on-primary": "#153716",
+            "secondary": "#a5d1b2",
+            "surface-container-low": "#181c1b",
+            "surface-container-highest": "#323634",
+            "primary": "#edffe6",
+            "primary-container": "#bfe8b8",
+            "surface": "#101413",
+            "on-surface-variant": "#c2c8bd",
+            "outline": "#8c9388",
+            "surface-container": "#1c201f",
+            "background": "#101413",
+            "surface-container-lowest": "#0b0f0e",
+            "outline-variant": "#2f3633"
+          },
+          fontFamily: {
+            sans: ["Plus Jakarta Sans", "sans-serif"],
+            display: ["Plus Jakarta Sans", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    @layer base {
+      html, body {
+        width: 100vw;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        overscroll-behavior: none;
+        min-height: max(884px, 100dvh);
+      }
+      .pb-safe {
+        padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+      }
+      .pt-safe {
+        padding-top: env(safe-area-inset-top, 0px);
+      }
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+</head>
+<body class="bg-surface font-sans text-on-surface flex flex-col min-h-screen relative overflow-x-hidden antialiased select-none">
+<!-- Subtle Ambient Glow -->
+<div class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+<div class="absolute -top-24 left-1/2 -translate-x-1/2 w-[340px] h-[340px] rounded-full bg-[#1b3424] opacity-25 blur-[100px]"></div>
+</div>
+<!-- Header -->
+<header class="fixed top-0 w-full z-50 bg-surface/85 backdrop-blur-md pt-safe">
+<div class="h-16 px-6 flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<img alt="Repora Logo" class="h-7 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/AEtjO1W4LUiaFdtfzqIcEBPhd_JlZBtidw0sixx5pngWFQR9nK7HlMDmpQOvHtP-knswzSh_lDjqGDmbMLSEyM6Kc6k2scjdyz_F7CVUQBEuSfZ0Dr726ia6ThS5JOBdkbnLQy6a25BsiFRjgNt5GGr8fWHpH1g6ZaictQXJk3AYGlbrh32OC-LUTY-tzxPEC--z4L9rgIVVGNeUkfmOP7pvwNA1VDARVaNYUWRexUkJWSEN8g">
+<span class="text-[19px] text-on-surface font-semibold tracking-tight">Repora</span>
+</div>
+<a class="min-h-[44px] min-w-[44px] flex items-center justify-end text-[14px] font-medium text-on-surface-variant hover:text-on-surface transition-colors" href="#">Skip</a>
+</div>
+</header>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col relative z-10 w-full px-6 pt-20 pb-32">
+<div class="flex flex-col w-full max-w-md mx-auto">
+<!-- Step & Header Typography -->
+<div class="flex flex-col pt-3 pb-6">
+<div class="flex items-center mb-3">
+<span class="text-[12px] font-semibold text-secondary tracking-wider uppercase">
+            Step 05 of 06
+          </span>
+</div>
+<h1 class="text-[28px] leading-[36px] font-semibold text-on-surface tracking-tight">
+          Designed for Your Journey
+        </h1>
+<p class="text-[15px] leading-[22px] text-on-surface-variant/90 mt-2">
+          Whether you want to lose fat, build muscle or simply feel better, Repora adapts to your goals.
+        </p>
+</div>
+<!-- Tactile Goal Selection Cards -->
+<div aria-label="Select your fitness goal" class="flex flex-col space-y-3" id="goal-options-group" role="radiogroup">
+<!-- Option 1: Lose Fat (Selected) -->
+<button aria-checked="true" class="goal-card w-full text-left p-4 rounded-2xl transition-all duration-200 relative bg-[#17221c] border border-primary-container/40 flex items-center justify-between active:scale-[0.99]" data-goal="lose-fat" role="radio" type="button">
+<div class="flex items-center space-x-3.5 min-w-0 pr-2">
+<div class="w-11 h-11 rounded-xl bg-primary-container/15 text-primary-container flex items-center justify-center shrink-0 icon-box transition-colors">
+<span class="material-symbols-outlined text-[22px]">local_fire_department</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-[16px] font-semibold text-on-surface tracking-tight">Lose Fat</span>
+<span class="text-[13px] text-on-surface-variant mt-0.5 leading-snug">Calorie deficit &amp; fat burn optimization</span>
+</div>
+</div>
+<div class="w-6 h-6 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 check-indicator transition-all">
+<span class="material-symbols-outlined text-[16px] font-bold">check</span>
+</div>
+</button>
+<!-- Option 2: Build Muscle -->
+<button aria-checked="false" class="goal-card w-full text-left p-4 rounded-2xl transition-all duration-200 relative bg-surface-container border border-outline-variant/60 flex items-center justify-between hover:bg-surface-container-high active:scale-[0.99]" data-goal="build-muscle" role="radio" type="button">
+<div class="flex items-center space-x-3.5 min-w-0 pr-2">
+<div class="w-11 h-11 rounded-xl bg-surface-container-highest text-on-surface-variant flex items-center justify-center shrink-0 icon-box transition-colors">
+<span class="material-symbols-outlined text-[22px]">fitness_center</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-[16px] font-semibold text-on-surface tracking-tight">Build Muscle</span>
+<span class="text-[13px] text-on-surface-variant mt-0.5 leading-snug">Hypertrophy &amp; progressive overload</span>
+</div>
+</div>
+<div class="w-6 h-6 rounded-full border border-outline-variant/70 shrink-0 check-indicator transition-all flex items-center justify-center">
+<span class="material-symbols-outlined text-[16px] font-bold text-transparent">check</span>
+</div>
+</button>
+<!-- Option 3: Stay Healthy -->
+<button aria-checked="false" class="goal-card w-full text-left p-4 rounded-2xl transition-all duration-200 relative bg-surface-container border border-outline-variant/60 flex items-center justify-between hover:bg-surface-container-high active:scale-[0.99]" data-goal="stay-healthy" role="radio" type="button">
+<div class="flex items-center space-x-3.5 min-w-0 pr-2">
+<div class="w-11 h-11 rounded-xl bg-surface-container-highest text-on-surface-variant flex items-center justify-center shrink-0 icon-box transition-colors">
+<span class="material-symbols-outlined text-[22px]">eco</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-[16px] font-semibold text-on-surface tracking-tight">Stay Healthy</span>
+<span class="text-[13px] text-on-surface-variant mt-0.5 leading-snug">Longevity, balanced nutrition &amp; mobility</span>
+</div>
+</div>
+<div class="w-6 h-6 rounded-full border border-outline-variant/70 shrink-0 check-indicator transition-all flex items-center justify-center">
+<span class="material-symbols-outlined text-[16px] font-bold text-transparent">check</span>
+</div>
+</button>
+<!-- Option 4: Feel Better -->
+<button aria-checked="false" class="goal-card w-full text-left p-4 rounded-2xl transition-all duration-200 relative bg-surface-container border border-outline-variant/60 flex items-center justify-between hover:bg-surface-container-high active:scale-[0.99]" data-goal="feel-better" role="radio" type="button">
+<div class="flex items-center space-x-3.5 min-w-0 pr-2">
+<div class="w-11 h-11 rounded-xl bg-surface-container-highest text-on-surface-variant flex items-center justify-center shrink-0 icon-box transition-colors">
+<span class="material-symbols-outlined text-[22px]">wb_sunny</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="text-[16px] font-semibold text-on-surface tracking-tight">Feel Better</span>
+<span class="text-[13px] text-on-surface-variant mt-0.5 leading-snug">Energy levels, sleep &amp; stress reduction</span>
+</div>
+</div>
+<div class="w-6 h-6 rounded-full border border-outline-variant/70 shrink-0 check-indicator transition-all flex items-center justify-center">
+<span class="material-symbols-outlined text-[16px] font-bold text-transparent">check</span>
+</div>
+</button>
+</div>
+</div>
+</main>
+<!-- Bottom Navigation -->
+<footer class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-xl border-t border-outline-variant/30"><div class="max-w-md mx-auto px-6 pt-4 pb-2 flex flex-col items-center gap-5">
+  <div class="flex items-center justify-center gap-1.5">
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span>
+    <span class="w-6 h-1.5 rounded-full bg-[#BFE8B8] transition-all"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span>
+  </div>
+  <button aria-label="Next" class="w-full h-14 bg-[#BFE8B8] text-[#101413] rounded-2xl px-6 font-semibold text-[16px] flex items-center justify-between shadow-sm transition-transform active:scale-[0.99]" type="button">
+    <span class="">Next</span>
+    <span class="material-symbols-outlined text-[20px] font-bold">arrow_forward</span>
+  </button>
+</div></footer>
+<!-- Interactive Radio Behavior -->
+<script>
+    (function() {
+      const cards = document.querySelectorAll('.goal-card');
+
+      cards.forEach(card => {
+        card.addEventListener('click', () => {
+          cards.forEach(c => {
+            c.setAttribute('aria-checked', 'false');
+            c.className = 'goal-card w-full text-left p-4 rounded-2xl transition-all duration-200 relative bg-surface-container border border-outline-variant/60 flex items-center justify-between hover:bg-surface-container-high active:scale-[0.99]';
+            
+            const iconBox = c.querySelector('.icon-box');
+            if (iconBox) {
+              iconBox.className = 'w-11 h-11 rounded-xl bg-surface-container-highest text-on-surface-variant flex items-center justify-center shrink-0 icon-box transition-colors';
+            }
+
+            const check = c.querySelector('.check-indicator');
+            if (check) {
+              check.className = 'w-6 h-6 rounded-full border border-outline-variant/70 shrink-0 check-indicator transition-all flex items-center justify-center';
+              check.innerHTML = '<span class="material-symbols-outlined text-[16px] font-bold text-transparent">check</span>';
+            }
+          });
+
+          card.setAttribute('aria-checked', 'true');
+          card.className = 'goal-card w-full text-left p-4 rounded-2xl transition-all duration-200 relative bg-[#17221c] border border-primary-container/40 flex items-center justify-between active:scale-[0.99]';
+
+          const iconBox = card.querySelector('.icon-box');
+          if (iconBox) {
+            iconBox.className = 'w-11 h-11 rounded-xl bg-primary-container/15 text-primary-container flex items-center justify-center shrink-0 icon-box transition-colors';
+          }
+
+          const check = card.querySelector('.check-indicator');
+          if (check) {
+            check.className = 'w-6 h-6 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center shrink-0 check-indicator transition-all';
+            check.innerHTML = '<span class="material-symbols-outlined text-[16px] font-bold">check</span>';
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

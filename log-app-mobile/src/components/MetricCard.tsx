@@ -177,9 +177,9 @@ export function MetricCard({
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
     tile: {
-      width: "48%",
-      flexGrow: 0,
-      flexShrink: 0,
+      flexBasis: 130,
+      flexGrow: 1,
+      minWidth: 0,
       backgroundColor: t.colors.surface,
       borderRadius: radii.lg,
       borderWidth: StyleSheet.hairlineWidth,

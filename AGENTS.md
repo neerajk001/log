@@ -44,7 +44,7 @@ Do not start Phase 2 work until every acceptance criterion in Phase 1 passes.
   then save to server) is required. Offline queueing/conflict resolution is
   explicitly out of scope — see `docs/product.md` for the full out-of-scope
   list.
-- **AI calls (plan parsing) happen server-side only.** The Gemini API key
+- **AI calls happen server-side only.** The OpenAI API key
   must never reach the mobile app or client bundle.
 - **Every table query must be scoped to the authenticated user.** Never trust
   a client-supplied `user_id` — always derive it from the verified Clerk
@@ -59,7 +59,7 @@ Do not start Phase 2 work until every acceptance criterion in Phase 1 passes.
 | Backend    | Node.js + Express, TypeScript                        |
 | ORM        | Prisma ORM + `pg` (standard pooled Postgres driver)    |
 | Database   | Neon Postgres                                         |
-| AI parsing | Gemini Flash via Google Gemini API (server-side only)   |
+| AI | OpenAI Responses API, GPT-6 Luna (server-side only)       |
 | Hosting    | Self-managed VPS — Nginx + Docker Compose + Let's Encrypt        |
 
 ## Open decisions still owned by the product owner

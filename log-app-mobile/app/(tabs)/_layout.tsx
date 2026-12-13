@@ -1,4 +1,4 @@
-import { Tabs } from "expo-router";
+import { BottomTabBar, Tabs } from "expo-router/js-tabs";
 import { Platform, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,6 +23,9 @@ export default function TabLayout() {
 
   return (
     <Tabs
+      tabBar={(props) =>
+        props.state.routes[props.state.index]?.name === "coach" ? null : <BottomTabBar {...props} />
+      }
       screenOptions={({ route }) => ({
         headerShown: false,
         sceneStyle: { backgroundColor: colors.bg },

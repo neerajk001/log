@@ -331,8 +331,8 @@ Accepts either a JSON body `{ "text": "<raw plan text>" }` or a multipart
 form upload with a `file` field containing a text-based PDF (the server
 extracts its text). Rate-limited to 10 requests/hour per user.
 
-Calls the OpenAI Responses API server-side (`OPENAI_MODEL`, default
-`gpt-4.1-mini`; see `backend.md` for the prompt).
+Calls the OpenAI Responses API server-side (`OPENAI_PARSE_MODEL`, default
+`gpt-6-luna`; see `backend.md` for the prompt).
 **Does not persist anything.** Returns:
 ```json
 {
@@ -601,7 +601,8 @@ authenticated user).
 
 ## `GET /api/coach/sessions`
 
-Returns the user's chats, newest first: `[{ id, title, updated_at, message_count }]`.
+Returns the user's chats, ordered by most recently updated first:
+`[{ id, title, agent, created_at, updated_at, message_count }]`.
 
 ## `GET /api/coach/sessions/:id/messages`
 

@@ -12,10 +12,10 @@
    |                                        workout_plans, plan_days,
    |                                        weekly_verdicts)
    |
-   |--> [Google Gemini API — Gemini Flash] (plan parsing only, server-side)
+   |--> [OpenAI Responses API — GPT-6 Luna] (coach, meals, plan parsing; server-side)
 ```
 
-The mobile app **never** connects to Neon or Google Gemini directly. Every
+The mobile app **never** connects to Neon or OpenAI directly. Every
 piece of data or AI functionality is mediated by the Express API.
 
 ## Two apps
@@ -49,7 +49,7 @@ log-app-backend/
 │   │   ├── trends.ts
 │   │   └── verdict.ts
 │   ├── services/
-│   │   ├── planParser.ts      # Google Gemini API call + prompt
+│   │   ├── planParser.ts      # OpenAI Responses API call + prompt
 │   │   └── verdictEngine.ts   # pure rule-based verdict function
 │   └── validation/            # zod schemas per route
 ├── prisma/
@@ -98,7 +98,7 @@ log-app-mobile/
 
 - **Express on a VPS** gives full control matching the "own VPS" hosting
   decision, and keeps the stack simple without coupling the mobile client to
-  Clerk, Neon, or Google Gemini; each external service is swappable behind
+  Clerk, Neon, or OpenAI; each external service is swappable behind
   its respective service layer.
 - **Prisma + `pg`** — a persistent Express process holds a normal connection
   pool to Neon, so there's no need for Neon's HTTP-based serverless driver

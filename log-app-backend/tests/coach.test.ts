@@ -1159,7 +1159,12 @@ describe("meal analysis request", () => {
     // reasoning and returned the object cut off mid-string, which the app couldn't parse.
     config.ai.baseUrl = "https://ai.test/v1";
     config.ai.apiKey = "test-key";
-    let body: { max_output_tokens?: number; thinking?: unknown } = {};
+    let body: {
+      max_output_tokens?: number;
+      reasoning?: unknown;
+      text?: unknown;
+      input?: { role: string; content: { type: string; text?: string }[] }[];
+    } = {};
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -1191,7 +1196,11 @@ describe("meal analysis request", () => {
     const result = await analyzeMeal("user-1", Buffer.from("image"), "image/jpeg");
 
     expect(body.max_output_tokens).toBe(3000);
-    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body.reasoning).toEqual({ effort: "medium" });
+    expect(body.text).toEqual({ format: { type: "json_object" } });
+    const userContent = body.input?.find((message) => message.role === "user")?.content ?? [];
+    expect(userContent.some((part) => part.type === "input_image")).toBe(true);
+    expect(userContent.some((part) => part.type === "input_text" && /\bjson\b/i.test(part.text ?? ""))).toBe(true);
     expect(result.calories).toBe(208);
     expect(result.items[0].protein_g).toBe(6);
   });

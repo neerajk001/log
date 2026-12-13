@@ -65,21 +65,23 @@ type OpenAIInput =
   | { type: "input_file"; filename: string; file_data: string };
 
 async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
-  if (!config.openai.apiKey) {
-    console.error("[planParser] no OPENAI_API_KEY configured");
+  const { baseUrl, apiKey } = config.ai;
+  if (!apiKey) {
+    console.error("[planParser] no AI_API_KEY configured");
     throw new PlanParseError("Plan import is unavailable right now — try again later.");
   }
 
   let response: Response;
   try {
-    response = await fetch("https://api.openai.com/v1/responses", {
+    response = await fetch(`${baseUrl}/responses`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${config.openai.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({
         model: config.models.parsing,
+        reasoning: { effort: "low" },
         instructions: SYSTEM_PROMPT,
         input: [
           {
@@ -101,7 +103,7 @@ async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
       signal: AbortSignal.timeout(60000),
     });
   } catch {
-    console.error("[planParser] could not reach api.openai.com");
+    console.error(`[planParser] could not reach ${new URL(baseUrl).host}`);
     throw new PlanParseError("Plan import is unavailable right now — try again later.");
   }
 
@@ -112,7 +114,7 @@ async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
       apiError = (JSON.parse(errBody) as { error?: typeof apiError }).error;
     } catch {}
     console.error("[planParser] OpenAI error:", response.status, {
-      model: config.openai.model,
+      model: config.models.parsing,
       code: apiError?.code,
       message: apiError?.message,
     });

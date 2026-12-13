@@ -39,7 +39,7 @@ function Item({ item }: { item: MenuItem }) {
   );
 }
 
-/** The three-dot menu for the coach: conversations, coaching settings, shortcuts. */
+/** The coach menu for creating conversations and opening coaching settings. */
 export function CoachMenuSheet({
   visible,
   onClose,
@@ -67,15 +67,6 @@ export function CoachMenuSheet({
       title: "New conversation",
       subtitle: "Start a fresh chat",
       onPress: () => openChat(agent, true),
-    },
-    {
-      icon: "time-outline",
-      title: "Chat history",
-      subtitle: "Resume previous conversations",
-      onPress: () => {
-        onClose();
-        router.navigate("/coach/sessions" as never);
-      },
     },
   ];
 
@@ -105,30 +96,6 @@ export function CoachMenuSheet({
       onPress: () => {
         onClose();
         router.navigate("/physique" as never);
-      },
-    },
-  ];
-
-  const quickAccess: MenuItem[] = [
-    {
-      icon: "restaurant-outline",
-      title: "Nutrition",
-      subtitle: "Meal logging and food questions",
-      onPress: () => openChat("meal"),
-    },
-    {
-      icon: "barbell-outline",
-      title: "Training plan",
-      subtitle: "Exercises, sets and schedule",
-      onPress: () => openChat("training"),
-    },
-    {
-      icon: "stats-chart-outline",
-      title: "Progress & check-ins",
-      subtitle: "Weekly verdict and trends",
-      onPress: () => {
-        onClose();
-        router.navigate("/(tabs)/insights" as never);
       },
     },
   ];
@@ -171,12 +138,6 @@ export function CoachMenuSheet({
           ))}
         </View>
 
-        <Text style={styles.sectionLabel}>Quick access</Text>
-        <View style={styles.group}>
-          {quickAccess.map((item) => (
-            <Item key={item.title} item={item} />
-          ))}
-        </View>
       </ScrollView>
     </Sheet>
   );

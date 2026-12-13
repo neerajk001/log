@@ -14,43 +14,36 @@ export const config = {
     url: process.env.DATABASE_URL || "",
     sslNoVerify: process.env.DATABASE_SSL_NO_VERIFY === "true",
   },
-  openai: {
-    apiKey: process.env.OPENAI_API_KEY || "",
-    model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
-  },
   // Model routing: match the model to how much "thinking" a task needs, so a
   // cheap model handles the easy work and a strong one handles reasoning.
   models: {
     // Structured extraction (plan text/PDF -> JSON): cheap and fast suffices.
-    parsing: process.env.OPENAI_PARSE_MODEL || process.env.OPENAI_MODEL || "gpt-4.1-mini",
+    parsing: process.env.OPENAI_PARSE_MODEL || process.env.OPENAI_MODEL || "gpt-6-luna",
     // Short, simple chat turns.
-    chatFast: process.env.COACH_FAST_MODEL || "deepseek/deepseek-v4.1-flash",
+    chatFast: process.env.COACH_FAST_MODEL || "gpt-6-luna",
     // Reasoning-heavy chat turns.
-    chatSmart: process.env.COACH_MODEL || "deepseek/deepseek-v4.1-flash",
+    chatSmart: process.env.COACH_MODEL || "gpt-6-luna",
     // Program generation (the coach writing a full plan). A dedicated, strong model:
     // a wrong split is expensive to undo, and cheaper models tripped the plan
     // schema. Falls back to the chat model when unset.
-    plan: process.env.COACH_PLAN_MODEL || process.env.COACH_MODEL || "deepseek/deepseek-v4.1-flash",
-    // Physique photo analysis runs on the cheap vision model (Command Code by
-    // default, same family as meal photos) — no longer OpenAI.
+    plan: process.env.COACH_PLAN_MODEL || process.env.COACH_MODEL || "gpt-6-luna",
+    // Physique photo analysis uses the OpenAI model configured for this backend.
     physique:
       process.env.COACH_PHYSIQUE_MODEL ||
       process.env.COACH_MEAL_VISION_MODEL ||
-      "deepseek/deepseek-v4.1-flash",
+      "gpt-6-luna",
     // Meal photo/description estimation (needs vision + accuracy).
-    meal: process.env.COACH_MEAL_MODEL || process.env.COACH_VISION_MODEL || process.env.COACH_MODEL || "deepseek/deepseek-v4.1-flash",
+    meal: process.env.COACH_MEAL_MODEL || process.env.COACH_VISION_MODEL || process.env.COACH_MODEL || "gpt-6-luna",
     // Meal photos only. Kept separate from `meal` because a text model accepts an
     // image request and silently returns nothing: the photo path needs a model
-    // that actually reads images (e.g. deepseek/deepseek-v4.1-flash).
-    mealVision: process.env.COACH_MEAL_VISION_MODEL || process.env.COACH_VISION_MODEL || "deepseek/deepseek-v4.1-flash",
+    // that actually reads images.
+    mealVision: process.env.COACH_MEAL_VISION_MODEL || process.env.COACH_VISION_MODEL || "gpt-6-luna",
   },
-  // Coach chat + meal provider. Defaults to OpenAI; point AI_BASE_URL at any
-  // OpenAI-Responses-compatible endpoint (e.g. Command Code) for other models.
-  // Plan parsing is the one path pinned to OpenAI (see services/planParser.ts).
+  // All AI features use the OpenAI Responses API. The shared AI_API_KEY also
+  // serves plan parsing; OPENAI_API_KEY remains a backwards-compatible alias.
   ai: {
     baseUrl: process.env.AI_BASE_URL || "https://api.openai.com/v1",
-    apiKey:
-      process.env.AI_API_KEY || process.env.COMMANDCODE_API_KEY || process.env.OPENAI_API_KEY || "",
+    apiKey: process.env.AI_API_KEY || process.env.OPENAI_API_KEY || "",
     // previous_response_id chaining (off for providers without response storage).
     chaining: process.env.AI_RESPONSE_CHAINING !== "false",
     promptCache: process.env.AI_PROMPT_CACHE !== "false",
@@ -165,16 +158,11 @@ export function validateRuntimeConfig(): void {
     throw new Error(budgetProblem);
   }
 
-  // AI is additive: a missing/rotated provider key must never stop core logging
+  // AI is additive: a missing/rotated OpenAI key must never stop core logging
   // from booting. AI routes return COACH_UNAVAILABLE until a key is present.
   if (!config.ai.apiKey) {
     console.warn(
       "[config] No AI provider key set — coach, meal analysis, and coach plan generation are unavailable; core logging is unaffected.",
-    );
-  }
-  if (!config.openai.apiKey) {
-    console.warn(
-      "[config] OPENAI_API_KEY is not set — AI plan import (POST /api/plans/parse) is unavailable.",
     );
   }
   if (!config.physique.encryptionKey) {

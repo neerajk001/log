@@ -63,6 +63,8 @@ const COACH_STYLE = `How to write (this matters as much as the content):
 - If it genuinely needs more, stop and offer "want me to go deeper?" instead of writing an essay.
 - If a missing detail blocks the answer, ask one short clarifying question.`;
 
+const COACH_SAFETY = `You are an evidence-based coach. Use only the athlete's provided data and never invent numbers or history. You are not a doctor; for injuries or medical concerns, advise consulting a professional.`;
+
 const PLAN_PROPOSAL_RULES = `- You can PROPOSE changes to the athlete's plan and logged sets: update_plan (rewrite a plan's
   days/exercises/sets/reps, optionally rename it), activate_plan (switch which plan is active),
   delete_plan, update_logged_set, delete_logged_set. These never change anything themselves — they
@@ -594,12 +596,11 @@ export function routeChatModel(message: string): string {
 }
 
 /**
- * The coach/meal/plan endpoint: OpenAI by default, or any OpenAI-Responses-compatible
- * service via AI_BASE_URL. Plan *parsing* is the one path that talks to OpenAI
- * directly — see services/planParser.ts, which sends PDFs as `input_file`.
+ * All coach, meal, and plan-generation calls use the OpenAI Responses API.
+ * Plan parsing uses the same configured endpoint and key (see planParser.ts).
  */
 function aiEndpoint(): { baseUrl: string; apiKey: string } {
-  return { baseUrl: config.ai.baseUrl, apiKey: config.ai.apiKey || config.openai.apiKey };
+  return { baseUrl: config.ai.baseUrl, apiKey: config.ai.apiKey };
 }
 
 function hostOf(baseUrl: string): string {
@@ -614,7 +615,7 @@ async function callModel(
   instructions: string,
   input: InputMessage[],
   maxOutputTokens: number,
-  options: { json?: boolean; model: string; thinking?: boolean },
+  options: { json?: boolean; model: string; thinking?: boolean; reasoningEffort?: "none" | "low" | "medium" },
 ): Promise<string> {
   const { baseUrl, apiKey } = aiEndpoint();
   if (!apiKey) {
@@ -622,6 +623,13 @@ async function callModel(
   }
   const promptCache = config.ai.promptCache;
   const host = hostOf(baseUrl);
+  // JSON mode checks the input messages themselves, even when instructions describe the schema.
+  const firstUserMessage = options.json ? input.findIndex((message) => message.role === "user") : -1;
+  const requestInput = firstUserMessage < 0 ? input : input.map((message, index): InputMessage =>
+    index === firstUserMessage
+      ? { ...message, content: [...message.content, { type: "input_text", text: "Return a JSON object." }] }
+      : message,
+  );
 
   // One retry of silent failures only (network/timeout throw, HTTP 5xx): the
   // response is single-shot JSON, so no partial output can exist and nothing can
@@ -645,10 +653,9 @@ async function callModel(
         body: JSON.stringify({
           model: options.model,
           instructions,
-          input,
+          input: requestInput,
           ...(promptCache ? { prompt_cache_key: PROMPT_CACHE_KEY } : {}),
-          // Reasoning models (e.g. DeepSeek Flash) can be told to skip "thinking".
-          ...(options.thinking === false ? { thinking: { type: "disabled" } } : {}),
+          reasoning: { effort: options.reasoningEffort ?? "low" },
           ...(options.json ? { text: { format: { type: "json_object" } } } : {}),
           max_output_tokens: maxOutputTokens,
         }),
@@ -1146,8 +1153,8 @@ export interface Agent {
   system: string;
   tools: unknown[];
   model: (message: string) => string;
-  /** Whether to let a reasoning model "think" (off for speed on chat). */
-  thinking: boolean;
+  /** Lower effort for routine tool use; higher effort for complex decisions. */
+  reasoningEffort: "low" | "medium";
 }
 
 export const AGENTS: Record<AgentId, Agent> = {
@@ -1157,15 +1164,15 @@ export const AGENTS: Record<AgentId, Agent> = {
     system: COACH_SYSTEM,
     tools: COACH_TOOLS,
     model: (m) => routeChatModel(m),
-    thinking: config.ai.thinking !== "disabled",
+    reasoningEffort: "low",
   },
   meal: {
     id: "meal",
     label: "Meals",
-    system: agentSystem(FOCUS_MEAL),
+    system: `${COACH_SAFETY}\n\n${FOCUS_MEAL}\n\n${COACH_STYLE}`,
     tools: toolsNamed(MEAL_TOOL_NAMES),
     model: () => config.models.meal,
-    thinking: config.ai.thinking !== "disabled",
+    reasoningEffort: "low",
   },
   training: {
     id: "training",
@@ -1173,7 +1180,7 @@ export const AGENTS: Record<AgentId, Agent> = {
     system: agentSystem(FOCUS_TRAINING),
     tools: toolsNamed(TRAINING_TOOL_NAMES),
     model: () => config.models.chatSmart,
-    thinking: config.ai.thinking !== "disabled",
+    reasoningEffort: "medium",
   },
 };
 
@@ -2526,18 +2533,22 @@ export async function runCoachChatStream(
       // reorder can never leak cross-user messages.
       where: { sessionId: session.id, userId },
       orderBy: { createdAt: "desc" },
-      take: config.ai.historyTurns,
+      // Fetch one extra row to detect when the stored provider chain is older
+      // than the replay window. In that case, rebase on the bounded DB history.
+      take: config.ai.historyTurns + 1,
       select: { role: true, content: true, responseId: true },
     }),
   ]);
   stages.context = Date.now() - contextStart;
+  const hasOlderHistory = recent.length > config.ai.historyTurns;
+  const recentWindow = recent.slice(0, config.ai.historyTurns);
 
   const persistStart = Date.now();
   // A retry replays a turn whose user message may already be stored (the first
   // attempt persists it before calling the model). Store it only when it isn't
   // already the newest stored turn, so a pre-persist failure still records the
   // prompt — exactly once either way.
-  const newestStored = recent[0];
+  const newestStored = recentWindow[0];
   const alreadyStored =
     options?.retry === true && newestStored?.role === "user" && newestStored.content === message;
   // Independent writes — one round trip instead of two before the first model call.
@@ -2561,7 +2572,7 @@ export async function runCoachChatStream(
     throw new AppError(503, "COACH_UNAVAILABLE", "The coach is unavailable right now.");
   }
 
-  const history: InputMessage[] = recent
+  const history: InputMessage[] = recentWindow
     .reverse()
     .map((m) => ({
       role: m.role === "assistant" ? "assistant" : "user",
@@ -2595,8 +2606,8 @@ export async function runCoachChatStream(
   const userMessage = { role: "user", content: [{ type: "input_text", text: modelText }] };
 
   const chaining = config.ai.chaining;
-  const storedResponseId = chaining
-    ? (recent.find((m) => m.role === "assistant" && m.responseId)?.responseId ?? null)
+  const storedResponseId = chaining && !hasOlderHistory
+    ? (recentWindow.find((m) => m.role === "assistant" && m.responseId)?.responseId ?? null)
     : null;
 
   // Without provider-side response storage we replay the whole conversation each
@@ -2637,7 +2648,7 @@ export async function runCoachChatStream(
       model,
       instructions,
       ...(config.ai.promptCache ? { prompt_cache_key: PROMPT_CACHE_KEY } : {}),
-      ...(activeAgent.thinking ? {} : { thinking: { type: "disabled" } }),
+      reasoning: { effort: activeAgent.reasoningEffort },
       ...(allowTools ? { tools: activeAgent.tools, tool_choice: "auto" } : {}),
       stream: true,
       // Tool rounds must fit the tool-call arguments (e.g. a day's exercises),
@@ -2902,7 +2913,7 @@ export async function generateCoachPlan(
     instructions,
     [{ role: "user", content: [{ type: "input_text", text: "Create the program as JSON." }] }],
     6000,
-    { json: true, model: config.models.plan },
+    { json: true, model: config.models.plan, reasoningEffort: "medium" },
   );
 
   try {
@@ -2963,7 +2974,7 @@ export async function analyzePhysique(
     // Same reasoning-budget headroom as the meal path: the read is short, but a model that
     // thinks first can otherwise spend the whole ceiling and return nothing.
     1500,
-    { json: true, model: config.models.physique, thinking: false },
+    { json: true, model: config.models.physique, reasoningEffort: "medium" },
   );
 
   let parsed: { headline?: unknown; assessment?: unknown };
@@ -3123,7 +3134,7 @@ export async function analyzePhysiqueCheckin(
     // Reasoning headroom: the read is short, but a thinking model can spend the
     // whole budget before it writes the JSON.
     3000,
-    { json: true, model: config.models.physique, thinking: false },
+    { json: true, model: config.models.physique, reasoningEffort: "medium" },
   );
 
   return parsePhysiqueCheckinReading(raw);
@@ -3319,13 +3330,9 @@ export async function analyzeMeal(
         ],
       },
     ],
-    // A generous ceiling, because the model may spend most of its budget reasoning before it
-    // writes the JSON: at 700, DeepSeek burned 536 on reasoning and returned the object cut
-    // off mid-string (which the app then couldn't parse). Output is only billed for what's
-    // generated, so headroom costs nothing when the model is brief. `thinking: false` is
-    // sent too, but not every provider honours it — Command Code ignores it.
+    // Leave enough output headroom for structured meal details and JSON.
     3000,
-    { json: true, model: config.models.mealVision, thinking: false },
+    { json: true, model: config.models.mealVision, reasoningEffort: "medium" },
   );
 
   if (!raw.trim()) {

@@ -486,6 +486,7 @@ export interface CoachSession {
   id: string;
   title: string;
   agent: AgentId;
+  created_at: string;
   updated_at: string;
   message_count: number;
 }

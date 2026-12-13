@@ -15,7 +15,7 @@
 - `.env` files are never committed (ensure `.gitignore` covers them in
   both repos from the first commit).
 - Secrets required server-side only: `CLERK_SECRET_KEY`,
-  `GEMINI_API_KEY`, `DATABASE_URL`. None of these are ever sent to or
+  `AI_API_KEY`, `DATABASE_URL`. None of these are ever sent to or
   bundled into the mobile app.
 - Mobile app only holds public/publishable keys
   (`EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY`), which are safe to expose by
@@ -35,7 +35,7 @@
 
 - `POST /api/plans/parse` must be rate-limited per user (e.g.
   `express-rate-limit`, a sensible starting point is 10 requests/hour per
-  user) — this endpoint costs real money per call (Gemini API) and has
+  user) — this endpoint costs real money per call (OpenAI API) and has
   no legitimate reason to be called at high frequency.
 
 ## Transport

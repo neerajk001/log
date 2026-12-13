@@ -62,16 +62,16 @@ verdict generation — see `docs/product.md` philosophy section.
 
 ## Plan parser (`services/planParser.ts`)
 
-Server-side only call to Google Gemini Flash via the Gemini API. Fixed system
+Server-side only call to OpenAI GPT-6 Luna via the Responses API. Fixed system
 prompt instructing strict JSON output matching the schema in
 `docs/api.md` (`POST /api/plans/parse` response shape). No free-form text
 response is acceptable — validate the model's output against a zod schema
 before returning it to the client; on schema mismatch, treat as a parse
 failure (`422 PARSE_FAILED`), not a silent guess-fill.
 
-The Gemini API key lives in backend `.env` only (`GEMINI_API_KEY`) —
+The OpenAI API key lives in backend `.env` only (`AI_API_KEY`) —
 never exposed to the client, per `security.md`. The model can be selected with
-`GEMINI_MODEL`.
+`OPENAI_PARSE_MODEL`.
 
 ## Plan day rotation (`services/planRotation.ts`)
 
@@ -102,8 +102,10 @@ the schedule keeps using `resolvePlanDayForDate` directly.
 ```
 DATABASE_URL=            # Neon pooled connection string
 CLERK_SECRET_KEY=
-GEMINI_API_KEY=
-GEMINI_MODEL=gemini-3.5-flash
+AI_API_KEY=
+AI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-6-luna
+OPENAI_PARSE_MODEL=gpt-6-luna
 # 32 bytes (base64 or hex). Empty disables weekly physique check-ins; images are
 # never stored unencrypted.
 PHYSIQUE_ENCRYPTION_KEY=

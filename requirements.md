@@ -49,7 +49,7 @@ itself done.
 ## R4 — Workout plan import (optional feature)
 
 - R4.1 User can paste raw plan text, or upload a text-based PDF.
-- R4.2 Backend sends the text to Google Gemini Flash with a fixed prompt/schema
+- R4.2 Backend sends the text to OpenAI GPT-6 Luna with a fixed prompt/schema
   (see `docs/api.md`) and returns structured JSON: days → exercises →
   {name, sets, reps}.
 - R4.3 The parsed result is shown to the user as an editable preview before

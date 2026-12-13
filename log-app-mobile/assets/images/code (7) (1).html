@@ -1,0 +1,223 @@
+<!DOCTYPE html><html class="dark" lang="en" style=""><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
+<meta content="mobile_blank" name="shell-type">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "surface": "#101413",
+            "card-charcoal": "#151918",
+            "card-border": "#212725",
+            "on-surface": "#e0e3e1",
+            "on-surface-variant": "#8e9590",
+            "mint": "#bfe8b8",
+            "on-mint": "#153716",
+            "subtle-bar": "#222826",
+            "subtle-bar-elevated": "#2a312e"
+          },
+          fontFamily: {
+            sans: ["Plus Jakarta Sans", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    @layer base {
+      html, body {
+        width: 100vw;
+        margin: 0;
+        padding: 0;
+        background-color: #101413;
+        color: #e0e3e1;
+      }
+      body {
+        overscroll-behavior: none;
+      }
+      .pb-safe {
+        padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+      }
+      .pt-safe {
+        padding-top: env(safe-area-inset-top, 0px);
+      }
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+</head>
+<body class="bg-surface font-sans text-on-surface flex flex-col min-h-screen relative overflow-x-hidden selection:bg-mint selection:text-on-mint">
+<!-- Header -->
+<header class="fixed top-0 w-full z-50 bg-surface/90 backdrop-blur-md pt-safe">
+<div class="h-16 px-6 flex items-center justify-between border-b border-card-border/50">
+<div class="flex items-center gap-2">
+<img alt="Repora S-Logo" class="h-7 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/AEtjO1W4LUiaFdtfzqIcEBPhd_JlZBtidw0sixx5pngWFQR9nK7HlMDmpQOvHtP-knswzSh_lDjqGDmbMLSEyM6Kc6k2scjdyz_F7CVUQBEuSfZ0Dr726ia6ThS5JOBdkbnLQy6a25BsiFRjgNt5GGr8fWHpH1g6ZaictQXJk3AYGlbrh32OC-LUTY-tzxPEC--z4L9rgIVVGNeUkfmOP7pvwNA1VDARVaNYUWRexUkJWSEN8g">
+<span class="text-base text-on-surface font-semibold tracking-tight">Repora</span>
+</div>
+<a class="min-h-[44px] min-w-[44px] flex items-center justify-end text-sm text-on-surface-variant hover:text-on-surface transition-colors font-medium" data-path="dashboard" href="#">Skip</a>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 flex flex-col relative z-10 w-full px-5 pt-20 pb-28">
+<div class="flex flex-col w-full max-w-md mx-auto">
+<!-- Step Indicator & Header Title -->
+<div class="flex flex-col gap-1.5 mb-6">
+<div class="inline-flex items-center gap-2 self-start py-1">
+<span class="w-1.5 h-1.5 rounded-full bg-mint"></span>
+<span class="text-[11px] font-semibold tracking-widest uppercase text-on-surface-variant">Step 03 of 06</span>
+</div>
+<h1 class="text-[30px] leading-tight text-on-surface font-normal tracking-tight">
+          See Real Progress
+        </h1>
+<p class="text-sm text-on-surface-variant font-normal leading-relaxed max-w-xs mt-1">
+          Beautiful insights to help you stay consistent and make better decisions.
+        </p>
+</div>
+<!-- Main Visual: Refined Editorial 7-Day Activity Chart -->
+<div class="w-full rounded-2xl bg-card-charcoal border border-card-border p-5 mb-4">
+<!-- Top Metric Header -->
+<div class="flex items-start justify-between mb-6">
+<div class="flex flex-col">
+<span class="text-[11px] uppercase tracking-wider text-on-surface-variant font-medium">Caloric Velocity</span>
+<div class="flex items-baseline gap-2 mt-1">
+<span class="text-xl font-medium text-on-surface">This Week</span>
+<span class="text-xs text-mint font-medium">+14% vs avg</span>
+</div>
+</div>
+<span class="text-[11px] font-medium text-on-surface-variant bg-[#1c2220] px-2.5 py-1 rounded-full border border-card-border">
+            Optimal Range
+          </span>
+</div>
+<!-- Chart Grid & Bars -->
+<div class="relative w-full h-44 flex flex-col justify-end pt-2 pb-1">
+<!-- Target Guideline -->
+<div class="absolute top-10 left-0 right-0 flex items-center gap-2 pointer-events-none">
+<div class="h-[1px] flex-1 border-t border-dashed border-[#29322f]"></div>
+<span class="text-[10px] text-on-surface-variant/70 font-mono tracking-tight">1,800 kcal target</span>
+</div>
+<!-- Vertical Bars -->
+<div class="w-full flex items-end justify-between gap-2 h-32 px-1">
+<!-- Mon -->
+<div class="flex-1 flex flex-col items-center h-full justify-end">
+<div class="w-full max-w-[24px] h-[52%] rounded-t-sm bg-subtle-bar"></div>
+<span class="text-[11px] text-on-surface-variant font-medium mt-2">M</span>
+</div>
+<!-- Tue -->
+<div class="flex-1 flex flex-col items-center h-full justify-end">
+<div class="w-full max-w-[24px] h-[68%] rounded-t-sm bg-subtle-bar"></div>
+<span class="text-[11px] text-on-surface-variant font-medium mt-2">T</span>
+</div>
+<!-- Wed -->
+<div class="flex-1 flex flex-col items-center h-full justify-end">
+<div class="w-full max-w-[24px] h-[60%] rounded-t-sm bg-subtle-bar"></div>
+<span class="text-[11px] text-on-surface-variant font-medium mt-2">W</span>
+</div>
+<!-- Thu -->
+<div class="flex-1 flex flex-col items-center h-full justify-end">
+<div class="w-full max-w-[24px] h-[78%] rounded-t-sm bg-subtle-bar-elevated"></div>
+<span class="text-[11px] text-on-surface-variant font-medium mt-2">T</span>
+</div>
+<!-- Fri (Active Day) -->
+<div class="flex-1 flex flex-col items-center h-full justify-end relative">
+<div class="absolute -top-7 px-1.5 py-0.5 rounded bg-mint text-on-mint text-[10px] font-semibold whitespace-nowrap shadow-sm">
+                1,650 kcal
+              </div>
+<div class="w-full max-w-[24px] h-[86%] rounded-t-sm bg-mint"></div>
+<span class="text-[11px] text-on-surface font-semibold mt-2">F</span>
+</div>
+<!-- Sat -->
+<div class="flex-1 flex flex-col items-center h-full justify-end">
+<div class="w-full max-w-[24px] h-[55%] rounded-t-sm bg-subtle-bar"></div>
+<span class="text-[11px] text-on-surface-variant font-medium mt-2">S</span>
+</div>
+<!-- Sun -->
+<div class="flex-1 flex flex-col items-center h-full justify-end">
+<div class="w-full max-w-[24px] h-[40%] rounded-t-sm bg-subtle-bar"></div>
+<span class="text-[11px] text-on-surface-variant font-medium mt-2">S</span>
+</div>
+</div>
+</div>
+<!-- Footer Meta -->
+<div class="mt-4 pt-3 border-t border-card-border flex items-center justify-between text-xs text-on-surface-variant">
+<div class="flex items-center gap-1.5">
+<span class="w-1.5 h-1.5 rounded-full bg-mint"></span>
+<span class="text-on-surface font-medium">6 of 7 days logged</span>
+</div>
+<span class="">Top 5% adherence</span>
+</div>
+</div>
+<!-- Refined 2x2 Supporting Metrics Grid -->
+<div class="grid grid-cols-2 gap-3 w-full">
+<!-- 1. Caloric Intake -->
+<div class="p-4 rounded-xl bg-card-charcoal border border-card-border flex flex-col justify-between">
+<div class="flex items-center justify-between mb-3">
+<span class="material-symbols-outlined text-[19px] text-on-surface-variant">local_fire_department</span>
+<span class="text-[10px] uppercase font-semibold tracking-wider text-mint">-250 deficit</span>
+</div>
+<div>
+<div class="text-[26px] font-normal leading-tight text-on-surface tracking-tight">1,650</div>
+<div class="text-[11px] text-on-surface-variant font-medium tracking-wide uppercase mt-1">Avg daily kcal</div>
+</div>
+</div>
+<!-- 2. Workouts -->
+<div class="p-4 rounded-xl bg-card-charcoal border border-card-border flex flex-col justify-between">
+<div class="flex items-center justify-between mb-3">
+<span class="material-symbols-outlined text-[19px] text-on-surface-variant">fitness_center</span>
+<span class="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant">Goal met</span>
+</div>
+<div>
+<div class="text-[26px] font-normal leading-tight text-on-surface tracking-tight">4 Days</div>
+<div class="text-[11px] text-on-surface-variant font-medium tracking-wide uppercase mt-1">Workouts completed</div>
+</div>
+</div>
+<!-- 3. Sleep -->
+<div class="p-4 rounded-xl bg-card-charcoal border border-card-border flex flex-col justify-between">
+<div class="flex items-center justify-between mb-3">
+<span class="material-symbols-outlined text-[19px] text-on-surface-variant">bedtime</span>
+<span class="text-[10px] uppercase font-semibold tracking-wider text-on-surface-variant">91% quality</span>
+</div>
+<div>
+<div class="text-[26px] font-normal leading-tight text-on-surface tracking-tight">7.5 hrs</div>
+<div class="text-[11px] text-on-surface-variant font-medium tracking-wide uppercase mt-1">Average sleep</div>
+</div>
+</div>
+<!-- 4. Weight -->
+<div class="p-4 rounded-xl bg-card-charcoal border border-card-border flex flex-col justify-between">
+<div class="flex items-center justify-between mb-3">
+<span class="material-symbols-outlined text-[19px] text-on-surface-variant">monitor_weight</span>
+<span class="text-[10px] uppercase font-semibold tracking-wider text-mint">-1.8 kg</span>
+</div>
+<div>
+<div class="text-[26px] font-normal leading-tight text-on-surface tracking-tight">64.2 kg</div>
+<div class="text-[11px] text-on-surface-variant font-medium tracking-wide uppercase mt-1">Steady weight</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Bottom Navigation -->
+<footer class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-md border-t border-card-border/50"><div class="w-full max-w-md mx-auto px-6 py-4 flex flex-col items-center gap-5">
+  <!-- 6-step progress indicator centered on top (Step 3 active) -->
+  <div class="flex items-center justify-center gap-1.5">
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2a312e]"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2a312e]"></span>
+    <span class="w-6 h-1.5 rounded-full bg-mint"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2a312e]"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2a312e]"></span>
+    <span class="w-1.5 h-1.5 rounded-full bg-[#2a312e]"></span>
+  </div>
+  <!-- Full-width Primary Next Button -->
+  <button class="w-full h-14 rounded-2xl bg-mint text-[#101413] font-semibold text-base flex items-center justify-between px-6 transition-all duration-200 hover:opacity-95 active:scale-95">
+    <span class="">Next</span>
+    <span class="material-symbols-outlined text-[22px]">arrow_forward</span>
+  </button>
+</div></footer>
+
+
+</body></html>

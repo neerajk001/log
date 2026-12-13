@@ -1,0 +1,198 @@
+<!DOCTYPE html><html class="dark" lang="en" style=""><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
+<meta content="mobile_blank" name="shell-type">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "surface": "#101413",
+            "surface-card": "#151918",
+            "surface-item": "#1a1f1d",
+            "surface-item-hover": "#202624",
+            "outline-subtle": "#262c29",
+            "on-surface": "#f1f4f2",
+            "on-surface-variant": "#9ba39e",
+            "primary": "#edffe6",
+            "primary-mint": "#bfe8b8",
+            "secondary-mint": "#a5d1b2",
+            "mint-accent": "#c4edbd",
+            "on-primary-dark": "#122a18"
+          },
+          fontFamily: {
+            sans: ["Plus Jakarta Sans", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+<style>
+    @layer base {
+      html, body {
+        width: 100vw;
+        margin: 0;
+        padding: 0;
+        background-color: #101413;
+      }
+      body {
+        overscroll-behavior: none;
+      }
+      .pb-safe {
+        padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+      }
+      .pt-safe {
+        padding-top: env(safe-area-inset-top, 0px);
+      }
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+  </style>
+</head>
+<body class="bg-surface font-sans text-on-surface flex flex-col min-h-screen relative overflow-x-hidden antialiased selection:bg-primary-mint selection:text-on-primary-dark">
+<!-- Header -->
+<header class="fixed top-0 w-full z-50 bg-surface/90 backdrop-blur-md pt-safe border-b border-outline-subtle/40">
+<div class="h-16 px-6 flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<img alt="Repora S-Logo" class="h-7 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/AEtjO1W4LUiaFdtfzqIcEBPhd_JlZBtidw0sixx5pngWFQR9nK7HlMDmpQOvHtP-knswzSh_lDjqGDmbMLSEyM6Kc6k2scjdyz_F7CVUQBEuSfZ0Dr726ia6ThS5JOBdkbnLQy6a25BsiFRjgNt5GGr8fWHpH1g6ZaictQXJk3AYGlbrh32OC-LUTY-tzxPEC--z4L9rgIVVGNeUkfmOP7pvwNA1VDARVaNYUWRexUkJWSEN8g">
+<span class="text-[17px] font-semibold text-on-surface tracking-tight">Repora</span>
+</div>
+<a class="min-h-[44px] min-w-[44px] flex items-center justify-end text-[14px] font-medium text-on-surface-variant hover:text-on-surface transition-colors" data-path="dashboard" href="#">Skip</a>
+</div>
+</header>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col relative z-10 w-full px-6 pt-24 pb-32">
+<div class="flex flex-col w-full max-w-md mx-auto space-y-7">
+<!-- Step & Header Block -->
+<section class="flex flex-col space-y-2.5 pt-2">
+<div class="flex items-center gap-2">
+<span class="text-[11px] font-semibold uppercase tracking-[0.16em] text-secondary-mint">Step 02 / 06</span>
+</div>
+<h1 class="text-[30px] leading-[36px] font-semibold text-on-surface tracking-tight">
+          Your AI Coach Always With You
+        </h1>
+<p class="text-[15px] leading-[23px] text-on-surface-variant font-normal pt-0.5">
+          Get personalized insights, recommendations and support based on your real data.
+        </p>
+</section>
+<!-- Main Coaching Card -->
+<section class="w-full bg-surface-card rounded-2xl p-5 border border-outline-subtle/80 flex flex-col space-y-4 shadow-sm">
+<!-- Coach Meta Header -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-full bg-surface-item flex items-center justify-center border border-outline-subtle/80 p-1.5 shrink-0">
+<img alt="Repora S-Logo" class="w-full h-full object-contain" src="https://lh3.googleusercontent.com/aida/AEtjO1W4LUiaFdtfzqIcEBPhd_JlZBtidw0sixx5pngWFQR9nK7HlMDmpQOvHtP-knswzSh_lDjqGDmbMLSEyM6Kc6k2scjdyz_F7CVUQBEuSfZ0Dr726ia6ThS5JOBdkbnLQy6a25BsiFRjgNt5GGr8fWHpH1g6ZaictQXJk3AYGlbrh32OC-LUTY-tzxPEC--z4L9rgIVVGNeUkfmOP7pvwNA1VDARVaNYUWRexUkJWSEN8g">
+</div>
+<div class="flex flex-col">
+<span class="text-[14px] font-medium text-on-surface tracking-tight">Repora Coach</span>
+<span class="text-[12px] text-on-surface-variant/80 font-normal">Daily Check-in</span>
+</div>
+</div>
+<span class="text-[12px] font-medium text-on-surface-variant/70">Just now</span>
+</div>
+<!-- Coach Verbatim Note -->
+<div class="pt-1">
+<p class="text-[16px] leading-[25px] text-on-surface font-normal">
+            "You've been consistent this week! Your protein intake is low today. Want some high-protein meal ideas?"
+          </p>
+</div>
+<!-- Subtle telemetry chips -->
+<div class="flex items-center gap-2 pt-1 border-t border-outline-subtle/60">
+<div class="flex items-center gap-1.5 py-1 px-2.5 rounded-lg bg-surface-item text-[12px] text-on-surface-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-mint"></span>
+<span class="">Protein: 62g / 140g</span>
+</div>
+<div class="flex items-center gap-1.5 py-1 px-2.5 rounded-lg bg-surface-item text-[12px] text-on-surface-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary-mint"></span>
+<span class="">Workouts: 4/4</span>
+</div>
+</div>
+</section>
+<!-- Suggested Prompts Section -->
+<section class="flex flex-col space-y-2.5">
+<span class="text-[12px] font-medium uppercase tracking-[0.08em] text-on-surface-variant/80 px-1">
+          Suggested Prompts
+        </span>
+<div class="flex flex-col space-y-2">
+<!-- Prompt 1 -->
+<button class="w-full bg-surface-card hover:bg-surface-item active:scale-[0.99] transition-all px-4 py-3.5 rounded-xl border border-outline-subtle/70 flex items-center justify-between text-left group" id="prompt-meals" type="button">
+<span class="text-[14px] font-medium text-on-surface group-hover:text-primary transition-colors">
+              Suggest meals for today
+            </span>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">
+              arrow_forward
+            </span>
+</button>
+<!-- Prompt 2 -->
+<button class="w-full bg-surface-card hover:bg-surface-item active:scale-[0.99] transition-all px-4 py-3.5 rounded-xl border border-outline-subtle/70 flex items-center justify-between text-left group" id="prompt-workout" type="button">
+<span class="text-[14px] font-medium text-on-surface group-hover:text-primary transition-colors">
+              Adjust my workout plan
+            </span>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">
+              arrow_forward
+            </span>
+</button>
+<!-- Prompt 3 -->
+<button class="w-full bg-surface-card hover:bg-surface-item active:scale-[0.99] transition-all px-4 py-3.5 rounded-xl border border-outline-subtle/70 flex items-center justify-between text-left group" id="prompt-sleep" type="button">
+<span class="text-[14px] font-medium text-on-surface group-hover:text-primary transition-colors">
+              How can I sleep better?
+            </span>
+<span class="material-symbols-outlined text-[18px] text-on-surface-variant group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">
+              arrow_forward
+            </span>
+</button>
+</div>
+<!-- Subtle interactive feedback response container -->
+<div class="hidden transition-all duration-300 p-4 rounded-xl bg-surface-card border border-outline-subtle mt-2" id="dynamic-coach-feed">
+<p class="text-[13px] font-semibold text-secondary-mint" id="response-title"></p>
+<p class="text-[13px] leading-relaxed text-on-surface-variant mt-1" id="response-detail"></p>
+</div>
+</section>
+</div>
+</main>
+<!-- Bottom Navigation -->
+<footer class="fixed bottom-0 w-full z-50 pb-safe bg-surface/90 backdrop-blur-md border-t border-outline-subtle/40"><div class="px-6 flex items-center justify-between max-w-md mx-auto w-full gap-4"><div class="flex flex-col items-center w-full gap-5 pt-3 pb-2"><div aria-label="Step 2 of 6" class="flex items-center justify-center gap-1.5 shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span><span class="w-6 h-1.5 rounded-full bg-[#BFE8B8]"></span><span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span><span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span><span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span><span class="w-1.5 h-1.5 rounded-full bg-[#2A332E]"></span></div><button aria-label="Next step" class="w-full h-14 bg-[#BFE8B8] text-[#101413] font-semibold text-[16px] rounded-2xl px-6 flex items-center justify-between transition-all duration-200 hover:opacity-95 active:scale-[0.98] shadow-sm"><span class="">Next</span><span class="material-symbols-outlined text-[20px]">arrow_forward</span></button></div></div></footer>
+<script>
+    (function initOnboardingCoachScreen() {
+      const promptMeals = document.getElementById('prompt-meals');
+      const promptWorkout = document.getElementById('prompt-workout');
+      const promptSleep = document.getElementById('prompt-sleep');
+      const dynamicFeed = document.getElementById('dynamic-coach-feed');
+      const resTitle = document.getElementById('response-title');
+      const resDetail = document.getElementById('response-detail');
+
+      const responses = {
+        meals: {
+          title: "Meal recommendations prepared",
+          detail: "Wild salmon quinoa bowl (42g protein) or Greek yogurt parfait with pumpkin seeds (34g protein) will meet your daily target."
+        },
+        workout: {
+          title: "Workout adjusted for recovery",
+          detail: "Today's compound lifting intensity lowered by 15% to support muscular repair based on recent biometric indicators."
+        },
+        sleep: {
+          title: "Rest protocol queued",
+          detail: "Aim for a cooler bedroom temperature (67°F) and finish your last meal 2.5 hours before resting."
+        }
+      };
+
+      function triggerResponse(key) {
+        if (!dynamicFeed || !responses[key]) return;
+        dynamicFeed.classList.remove('hidden');
+        resTitle.textContent = responses[key].title;
+        resDetail.textContent = responses[key].detail;
+      }
+
+      if (promptMeals) promptMeals.addEventListener('click', () => triggerResponse('meals'));
+      if (promptWorkout) promptWorkout.addEventListener('click', () => triggerResponse('workout'));
+      if (promptSleep) promptSleep.addEventListener('click', () => triggerResponse('sleep'));
+    })();
+  </script>
+
+
+</body></html>

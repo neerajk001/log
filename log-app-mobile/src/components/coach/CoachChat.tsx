@@ -1,9 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
-  Image,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -16,12 +14,11 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { usePostHog } from "posthog-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { makeUseStyles, useTheme } from "../../theme/ThemeContext";
 import { radii, spacing } from "../../theme/spacing";
 import { ScreenHeader } from "../ScreenHeader";
-import { Banner, IconBadge } from "../ui/primitives";
+import { Banner, IconBadge, LoadingState } from "../ui/primitives";
 import { Chip, ChipRow, IconButton } from "../ui/controls";
 import { ProposalCard } from "./ProposalCard";
 import { CoachLanding } from "./CoachLanding";
@@ -29,12 +26,9 @@ import { CoachChatLanding } from "./CoachChatLanding";
 import { CoachMenuSheet } from "./CoachMenuSheet";
 import { useCoachChat, type ChatMessage } from "../../hooks/useCoachChat";
 import { useEntitlement } from "../../hooks/useEntitlement";
-import { useMealsApi } from "../../api/meals";
-import { pickPhoto, preparePhoto, type PhotoSource, type UploadPhoto } from "../../utils/image";
-import { filePart } from "../../utils/upload";
-import { captureTiming } from "../../utils/perf";
+import { MealPhotoSheet } from "../MealPhotoSheet";
 import { todayLocal } from "../../utils/date";
-import type { AgentId, CoachProposal } from "../../api/types";
+import type { AgentId } from "../../api/types";
 
 const AGENT_LABELS: Record<AgentId, string> = {
   general: "General",
@@ -42,6 +36,7 @@ const AGENT_LABELS: Record<AgentId, string> = {
   training: "Training",
 };
 const AGENT_ORDER: AgentId[] = ["general", "meal", "training"];
+const COMPOSER_CONTROL_SIZE = 44;
 
 const STARTERS = [
   "Give me this week's check-in",
@@ -63,7 +58,8 @@ export function CoachChat({
   richLanding = false,
   chatLanding = false,
   onBack,
-  tabbed = false,
+  onSelectAgent,
+  visible = true,
 }: {
   sessionId?: string;
   title?: string;
@@ -76,8 +72,9 @@ export function CoachChat({
   /** Full-chat welcome: greeting bubble plus prompt list. */
   chatLanding?: boolean;
   onBack?: () => void;
-  /** The tab bar already accounts for the bottom safe area. */
-  tabbed?: boolean;
+  onSelectAgent?: (agent: AgentId) => void;
+  /** Inactive Coach tab threads stay mounted to preserve their state. */
+  visible?: boolean;
 }) {
   const { colors, typography } = useTheme();
   const styles = useStyles();
@@ -94,11 +91,8 @@ export function CoachChat({
     resolveProposal,
     dismissMealProposal,
     injectAssistant,
-    injectUser,
     agent,
   } = useCoachChat(sessionId, initialAgent, localDate);
-  const mealsApi = useMealsApi();
-  const posthog = usePostHog();
   const insets = useSafeAreaInsets();
   const { isLocked } = useEntitlement();
   // Chat and meal scans have separate allowances: running out of chat must not
@@ -107,161 +101,42 @@ export function CoachChat({
   const scanLocked = isLocked("meal_scan");
   const [input, setInput] = useState(initialMessage ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  /** Synchronous guard: `photoBusy` state only lands on the next render. */
-  const photoBusyRef = useRef(false);
-  /** Attached but not sent yet — the composer's text is its caption. */
-  const [pendingPhoto, setPendingPhoto] = useState<UploadPhoto | null>(null);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const inputRef = useRef<TextInput>(null);
-  const [showAllSuggestions, setShowAllSuggestions] = useState(false);
-  const canSend = !!(input.trim() || pendingPhoto);
-  const showComposer = !richLanding;
-
-  const openChat = (nextAgent: AgentId, prompt: string) =>
-    router.navigate({
-      pathname: "/coach/chat",
-      params: { agent: nextAgent, q: prompt, date: "", fresh: "" },
-    } as never);
-
-  const handleQuickAction = (nextAgent: AgentId, prompt: string) => {
-    openChat(nextAgent, prompt);
-  };
+  const canSend = !loading && !!input.trim();
 
   const selectAgent = (id: AgentId) => {
     if (id === agent) return;
+    if (onSelectAgent) {
+      onSelectAgent(id);
+      return;
+    }
     setInput("");
-    setPendingPhoto(null);
-    setShowAllSuggestions(false);
     reset(id);
   };
 
+  const selectStarter = (prompt: string) => {
+    setInput(prompt);
+    inputRef.current?.focus();
+  };
 
   const submit = (text: string) => {
-    const caption = text.trim();
-    const photo = pendingPhoto;
-    if (loading || streaming || photoBusy || photoBusyRef.current) return;
-    if (!caption && !photo) return;
-    // Out of allowance: send them to the paywall instead of a 402 mid-stream.
-    if (photo ? scanLocked : chatLocked) {
+    if (loading || streaming || !text.trim()) return;
+    if (chatLocked) {
       router.navigate("/paywall" as never);
       return;
     }
     setInput("");
-    setPendingPhoto(null);
-    if (!photo) {
-      send(text);
-      return;
-    }
-    // Show what they said about the photo, then estimate from it plus the image.
-    if (caption) injectUser(caption);
-    photoBusyRef.current = true;
-    void sendPhoto(photo, caption);
+    send(text);
   };
-
-  /** Picking only attaches the photo — the composer's text is sent as its caption. */
-  const attachPhoto = async (source: PhotoSource) => {
-    try {
-      const picked = await pickPhoto(source);
-      if (!picked) return;
-      if ("error" in picked) {
-        injectAssistant(picked.error);
-        return;
-      }
-      // Shrink before upload: the vision cost scales with pixels.
-      const photo = await preparePhoto({
-        uri: picked.asset.uri,
-        width: picked.asset.width,
-        height: picked.asset.height,
-        name: picked.asset.fileName ?? null,
-        mimeType: picked.asset.mimeType ?? null,
-      });
-      setPendingPhoto(photo);
-    } catch (err) {
-      injectAssistant(err instanceof Error ? err.message : "Couldn't use that photo.");
-    }
-  };
-
-  const sendPhoto = useCallback(
-    async (photo: UploadPhoto, caption: string) => {
-      setPhotoBusy(true);
-      const t0 = Date.now();
-      let confidence: string | null = null;
-      let failed = false;
-      try {
-        const form = new FormData();
-        form.append("file", filePart(photo.uri, photo.name, photo.type));
-        // What the athlete says about the photo beats what can be eyeballed from it.
-        if (caption) form.append("description", caption);
-        // The day being logged, so the estimate sees that day's meals.
-        form.append("date", localDate);
-        const analysis = await mealsApi.analyzeMeal(form);
-        confidence = analysis.confidence;
-        const proposal: CoachProposal = {
-          kind: "meal_log",
-          date: localDate,
-          title: analysis.title,
-          items: analysis.items,
-          calories: analysis.calories,
-          protein_g: analysis.protein_g,
-          // Provenance + confidence travel with the card and are stored on confirm.
-          source: "photo",
-          confidence: analysis.confidence,
-        };
-        const proteinTarget = analysis.day?.protein_target_g ?? null;
-        const proteinLeft =
-          proteinTarget != null
-            ? proteinTarget - ((analysis.day?.protein_g ?? 0) + analysis.protein_g)
-            : null;
-        const leftLine =
-          proteinLeft != null && proteinTarget != null
-            ? proteinLeft > 0
-              ? ` That leaves ${proteinLeft} g of your ${proteinTarget} g protein target.`
-              : ` That puts you ${Math.abs(proteinLeft)} g over your ${proteinTarget} g target.`
-            : "";
-        const text = analysis.question
-          ? `${analysis.question} I've estimated the rest below.`
-          : `Here's what I make of that: ${analysis.calories} kcal, ${analysis.protein_g} g protein.${leftLine} Confirm to log it.${
-              analysis.confidence === "low"
-                ? " I'm not fully sure of the portion — worth a quick check before confirming."
-                : ""
-            }`;
-        injectAssistant(text, proposal);
-      } catch (err) {
-        failed = true;
-        // Keep the photo (and caption) on the composer, so retrying doesn't mean
-        // re-picking it from the camera roll.
-        setPendingPhoto(photo);
-        setInput((cur) => (cur.trim() ? cur : caption));
-        injectAssistant(
-          `${
-            err instanceof Error ? err.message : "Couldn't analyze that photo."
-          } The photo is still attached — send it again to retry.`,
-        );
-      } finally {
-        photoBusyRef.current = false;
-        setPhotoBusy(false);
-        // Photo analysis latency + outcome (no image data, no identifiers).
-        captureTiming(posthog, "meal_analyze", {
-          total_ms: Date.now() - t0,
-          confidence: confidence ?? "none",
-          failed: failed ? 1 : 0,
-        });
-      }
-    },
-    [mealsApi, injectAssistant, posthog, localDate],
-  );
-
-  /** Snap it or pick one — the camera is the point, so it's offered first. */
-  const pickMealPhoto = () =>
-    Alert.alert("Add a meal photo", "Snap it now, or choose one you already have.", [
-      { text: "Take photo", onPress: () => void attachPhoto("camera") },
-      { text: "Choose photo", onPress: () => void attachPhoto("library") },
-      { text: "Cancel", style: "cancel" },
-    ]);
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior="padding">
+    <KeyboardAvoidingView
+      style={[styles.container, !visible && styles.hidden]}
+      behavior="padding"
+      enabled={visible}
+    >
       <ScreenHeader
         variant="detail"
         title={title ?? "Coach"}
@@ -303,7 +178,7 @@ export function CoachChat({
           session replays by marking the list itself ph-no-capture (PostHog
           checks the accessibility label on any view). */}
       <View style={styles.chatViewport}>
-      {loading ? null : messages.length === 0 ? (
+      {loading ? <LoadingState label="Opening conversation…" /> : messages.length === 0 ? (
         <ScrollView
           style={styles.listView}
           contentContainerStyle={styles.list}
@@ -313,11 +188,8 @@ export function CoachChat({
           {richLanding ? (
             <CoachLanding
               agent={agent}
-              onQuickAction={handleQuickAction}
-              onPrompt={(prompt) => openChat(agent, prompt)}
-              onOpenContext={() => router.navigate("/coach/memory" as never)}
-              showAllSuggestions={showAllSuggestions}
-              onToggleSuggestions={() => setShowAllSuggestions((v) => !v)}
+              onPrompt={selectStarter}
+              showStarters={!input.trim()}
             />
           ) : chatLanding ? (
             <CoachChatLanding agent={agent} onPrompt={submit} />
@@ -353,11 +225,8 @@ export function CoachChat({
           loading ? null : richLanding ? (
             <CoachLanding
               agent={agent}
-              onQuickAction={handleQuickAction}
-              onPrompt={(prompt) => openChat(agent, prompt)}
-              onOpenContext={() => router.navigate("/coach/memory" as never)}
-              showAllSuggestions={showAllSuggestions}
-              onToggleSuggestions={() => setShowAllSuggestions((v) => !v)}
+              onPrompt={selectStarter}
+              showStarters={!input.trim()}
             />
           ) : chatLanding ? (
             <CoachChatLanding agent={agent} onPrompt={submit} />
@@ -423,25 +292,7 @@ export function CoachChat({
       )}
       </View>
 
-      {showComposer ? (
       <View style={styles.composer}>
-        {pendingPhoto ? (
-          <View style={styles.attachRow}>
-            <Image source={{ uri: pendingPhoto.uri }} style={styles.attachThumb} />
-            <Text style={styles.attachText} numberOfLines={2}>
-              Add a note about it — what it is or how much — then send.
-            </Text>
-            <Pressable
-              onPress={() => setPendingPhoto(null)}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Remove photo"
-            >
-              <Ionicons name="close-circle" size={20} color={colors.textMuted} />
-            </Pressable>
-          </View>
-        ) : null}
-
         {chatLocked || scanLocked ? (
           <Pressable
             accessibilityRole="button"
@@ -459,43 +310,29 @@ export function CoachChat({
           </Pressable>
         ) : null}
 
-        <View style={[styles.inputRow, { paddingBottom: spacing.md + (tabbed ? 0 : insets.bottom) }]}>
+        <View style={[styles.inputRow, { paddingBottom: spacing.md + insets.bottom }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Log a meal from a photo"
-            onPress={
-              photoBusy
-                ? undefined
-                : scanLocked
-                  ? () => router.navigate("/paywall" as never)
-                  : pickMealPhoto
-            }
+            onPress={() => scanLocked ? router.navigate("/paywall" as never) : setPhotoOpen(true)}
             style={({ pressed }) => [styles.cameraButton, pressed && styles.pressed]}
           >
             <Ionicons
-              name={photoBusy ? "hourglass-outline" : "camera-outline"}
+              name="camera-outline"
               size={20}
-              color={photoBusy ? colors.textMuted : colors.text}
+              color={colors.text}
             />
           </Pressable>
 
-          <View style={styles.inputWrap}>
-            <TextInput
-              ref={inputRef}
-              value={input}
-              onChangeText={setInput}
-              placeholder={
-                pendingPhoto
-                  ? "What's in it? e.g. 2 rotis, 1 cup dal"
-                  : richLanding
-                    ? "Ask your coach or describe an action…"
-                    : "Ask your coach…"
-              }
-              placeholderTextColor={colors.textMuted}
-              style={styles.input}
-              multiline
-            />
-          </View>
+          <TextInput
+            ref={inputRef}
+            value={input}
+            onChangeText={setInput}
+            placeholder="Ask your coach…"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            multiline
+          />
 
           {streaming ? (
             <Pressable
@@ -506,10 +343,6 @@ export function CoachChat({
             >
               <Ionicons name="stop" size={15} color={colors.danger} />
             </Pressable>
-          ) : photoBusy ? (
-            <View style={styles.sendButton}>
-              <ActivityIndicator size="small" color={colors.textMuted} />
-            </View>
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -531,6 +364,17 @@ export function CoachChat({
           )}
         </View>
       </View>
+
+      {photoOpen ? (
+        <MealPhotoSheet
+          date={localDate}
+          onClose={() => setPhotoOpen(false)}
+          onSaved={(meal) => injectAssistant(`Logged “${meal.title}” · ${meal.calories} kcal · ${meal.protein_g} g protein.`)}
+          onUpgrade={() => {
+            setPhotoOpen(false);
+            router.navigate("/paywall" as never);
+          }}
+        />
       ) : null}
 
       <CoachMenuSheet
@@ -585,6 +429,7 @@ function MessageBody({
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: t.colors.bg, gap: spacing.sm },
+    hidden: { display: "none" },
     header: { flexShrink: 0 },
     chatTitle: { fontSize: 22, fontWeight: "800", letterSpacing: -0.3 },
     agentChips: { paddingHorizontal: spacing.screen, flexShrink: 0 },
@@ -635,20 +480,6 @@ const useStyles = makeUseStyles((t) =>
     },
     lockedText: { flex: 1, fontSize: 12, color: t.colors.text },
     lockedAction: { fontSize: 12, fontWeight: "700", color: t.colors.primary },
-    attachRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.screen,
-      paddingTop: spacing.sm,
-    },
-    attachThumb: {
-      width: 44,
-      height: 44,
-      borderRadius: radii.sm,
-      backgroundColor: t.colors.surfaceAlt,
-    },
-    attachText: { flex: 1, ...t.typography.caption, color: t.colors.textDim },
     inputRow: {
       flexDirection: "row",
       alignItems: "flex-end",
@@ -657,8 +488,8 @@ const useStyles = makeUseStyles((t) =>
       paddingTop: spacing.sm,
     },
     cameraButton: {
-      width: 40,
-      height: 40,
+      width: COMPOSER_CONTROL_SIZE,
+      height: COMPOSER_CONTROL_SIZE,
       borderRadius: radii.md,
       alignItems: "center",
       justifyContent: "center",
@@ -666,26 +497,27 @@ const useStyles = makeUseStyles((t) =>
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.colors.border,
     },
-    inputWrap: {
+    input: {
       flex: 1,
-      minHeight: 44,
+      minWidth: 0,
+      minHeight: COMPOSER_CONTROL_SIZE,
       maxHeight: 120,
       backgroundColor: t.colors.surface,
       borderRadius: radii.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: t.colors.border,
       paddingHorizontal: spacing.md,
-    },
-    input: {
-      maxHeight: 108,
-      paddingVertical: 12,
+      paddingVertical: 10,
       fontSize: 15,
+      lineHeight: 21,
+      includeFontPadding: false,
+      textAlignVertical: "center",
       color: t.colors.text,
     },
     sendButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: COMPOSER_CONTROL_SIZE,
+      height: COMPOSER_CONTROL_SIZE,
+      borderRadius: COMPOSER_CONTROL_SIZE / 2,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: t.colors.primary,
