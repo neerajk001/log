@@ -106,6 +106,17 @@ assertDbSslAllowed(ssl);
  * No statement_timeout here: with a `-pooler` (PgBouncer transaction-mode) host,
  * per-connection settings are unsafe without verifying the pooler mode first.
  */
+/**
+ * Visible in pg_stat_activity / Neon dashboards. Tests get a per-worker name:
+ * integration files run in parallel, and the connection-recovery test kills
+ * this pool's backends by name — a shared name would let one worker drop
+ * another worker's sockets mid-query.
+ */
+export function poolApplicationName(): string {
+  if (process.env.NODE_ENV !== "test") return "log-app-backend";
+  return `log-app-backend-test-${process.env.VITEST_WORKER_ID ?? "0"}-${process.pid}`;
+}
+
 export function buildPoolOptions(): PoolConfig {
   return {
     connectionString: stripSslMode(process.env.DATABASE_URL),
@@ -119,7 +130,7 @@ export function buildPoolOptions(): PoolConfig {
     keepAliveInitialDelayMillis: 10_000,
     // Visible in pg_stat_activity / Neon dashboards, and lets the integration
     // suite terminate exactly this app's pooled connections.
-    application_name: "log-app-backend",
+    application_name: poolApplicationName(),
   };
 }
 

@@ -21,6 +21,7 @@ import {
   truncateAll,
   type TestApp,
 } from "./helpers";
+import { poolApplicationName } from "../../src/db/client";
 
 vi.mock("../../src/middleware/auth", () => ({
   findOrCreateUserByClerkId: vi.fn(),
@@ -338,12 +339,14 @@ describeDb("full-stack API against a real database", () => {
       const target = await createUser("kill-target");
 
       // Terminate this app's pooled backends (identified by the pool's
-      // application_name). The query runs on a different pid, so it survives.
-      const killed = await prisma.$queryRawUnsafe<{ killed: bigint }[]>(
-        `SELECT count(pg_terminate_backend(pid))::bigint AS killed
-           FROM pg_stat_activity
-          WHERE application_name = 'log-app-backend' AND pid <> pg_backend_pid()`,
-      );
+      // per-worker application_name, so other test files stay connected). The
+      // query runs on a different pid, so it survives.
+      const killed = await prisma.$queryRaw<{ killed: bigint }[]>`
+        SELECT count(pg_terminate_backend(pid))::bigint AS killed
+          FROM pg_stat_activity
+         WHERE application_name = ${poolApplicationName()}
+           AND pid <> pg_backend_pid()
+      `;
       expect(Number(killed[0].killed)).toBeGreaterThan(0);
 
       // A read recovers via pre-ping/retry; the write proves pre-ping made the

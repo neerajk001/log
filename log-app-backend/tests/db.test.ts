@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { buildPoolOptions, keepaliveMs, poolMax } from "../src/db/client";
+import {
+  buildPoolOptions,
+  keepaliveMs,
+  poolApplicationName,
+  poolMax,
+} from "../src/db/client";
 
 describe("buildPoolOptions", () => {
   afterEach(() => {
@@ -19,7 +24,11 @@ describe("buildPoolOptions", () => {
     // Probe for dead peers after ~10s instead of the OS default (hours).
     expect(opts.keepAliveInitialDelayMillis).toBe(10_000);
     // Lets operators (and the integration suite) identify this app's backends.
-    expect(opts.application_name).toBe("log-app-backend");
+    // Production keeps the stable name; test workers are isolated by name.
+    vi.stubEnv("NODE_ENV", "production");
+    expect(buildPoolOptions().application_name).toBe("log-app-backend");
+    vi.stubEnv("NODE_ENV", "test");
+    expect(poolApplicationName()).toMatch(/^log-app-backend-test-/);
   });
 });
 
