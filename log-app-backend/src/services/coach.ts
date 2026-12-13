@@ -7,6 +7,7 @@ import { incrementCounter } from "../utils/metricRegistry";
 import { parsePlanOutput, PlanParseError } from "./planParser";
 import { resolvePlanDayForDate } from "./planRotation";
 import { decisionsContext, physiqueContext, recordDecision } from "./coachDecisions";
+import { recordAiUsage, type AiCallMeta } from "./aiUsage";
 import { parsedPlanSchema, type ParsedPlan } from "../validation/schemas";
 
 const CONTEXT_WINDOW_DAYS = 28;
@@ -615,7 +616,14 @@ async function callModel(
   instructions: string,
   input: InputMessage[],
   maxOutputTokens: number,
-  options: { json?: boolean; model: string; thinking?: boolean; reasoningEffort?: "none" | "low" | "medium" },
+  options: {
+    json?: boolean;
+    model: string;
+    thinking?: boolean;
+    reasoningEffort?: "none" | "low" | "medium";
+    /** Analytics bucket for this call; omit to skip usage recording. */
+    usage?: AiCallMeta;
+  },
 ): Promise<string> {
   const { baseUrl, apiKey } = aiEndpoint();
   if (!apiKey) {
@@ -623,6 +631,29 @@ async function callModel(
   }
   const promptCache = config.ai.promptCache;
   const host = hostOf(baseUrl);
+  const startedAt = Date.now();
+  const usageMeta = options.usage;
+  const recordUsage = (
+    callStatus: "ok" | "error" | "incomplete",
+    errorCode: string | null,
+    usage: CoachUsage | null,
+  ): void => {
+    if (!usageMeta) return;
+    recordAiUsage({
+      ...usageMeta,
+      model: options.model,
+      step: usageMeta.step ?? "model",
+      inputTokens: usage?.inputTokens,
+      outputTokens: usage?.outputTokens,
+      reasoningTokens: usage?.reasoningTokens,
+      cachedTokens: usage?.cachedTokens,
+      totalTokens: usage?.totalTokens,
+      latencyMs: Date.now() - startedAt,
+      status: callStatus,
+      errorCode,
+      incomplete: callStatus === "incomplete",
+    });
+  };
   // JSON mode checks the input messages themselves, even when instructions describe the schema.
   const firstUserMessage = options.json ? input.findIndex((message) => message.role === "user") : -1;
   const requestInput = firstUserMessage < 0 ? input : input.map((message, index): InputMessage =>
@@ -667,6 +698,7 @@ async function callModel(
         console.warn(`[coach] ${host} call failed before responding, retrying once`);
         continue;
       }
+      recordUsage("error", "COACH_UNREACHABLE", null);
       throw new AppError(
         502,
         "COACH_UNREACHABLE",
@@ -677,6 +709,7 @@ async function callModel(
     if (!res.ok && (res.status < 500 || lastAttempt)) {
       const detail = await res.text().catch(() => "");
       console.error(`[coach] ${host} error ${res.status}:`, detail.slice(0, 300));
+      recordUsage("error", "COACH_ERROR", null);
       throw new AppError(
         502,
         "COACH_ERROR",
@@ -690,16 +723,18 @@ async function callModel(
     }
 
     const data = (await res.json()) as {
-      usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number };
+      status?: string;
+      usage?: ProviderUsage;
       output?: { content?: { type?: string; text?: string }[] }[];
     };
-    if (data.usage) {
+    const usage = coachUsageFrom(data.usage);
+    if (usage) {
       console.log(
         "[coach] usage",
         JSON.stringify({
           model: options.model,
-          inputTokens: data.usage.input_tokens,
-          outputTokens: data.usage.output_tokens,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
         }),
       );
     }
@@ -708,8 +743,10 @@ async function callModel(
       .find((item) => item.type === "output_text")?.text;
 
     if (!text || text.trim().length === 0) {
+      recordUsage("error", "COACH_EMPTY", usage);
       throw new AppError(502, "COACH_EMPTY", "The coach didn't send a reply — try again.");
     }
+    recordUsage(data.status === "incomplete" ? "incomplete" : "ok", null, usage);
     return text.trim();
   }
 
@@ -721,6 +758,30 @@ export interface CoachUsage {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  reasoningTokens: number;
+  cachedTokens: number;
+}
+
+/** Raw OpenAI Responses usage shape (detail objects are optional). */
+type ProviderUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+  input_tokens_details?: { cached_tokens?: number };
+  output_tokens_details?: { reasoning_tokens?: number };
+};
+
+function coachUsageFrom(raw: ProviderUsage | undefined | null): CoachUsage | null {
+  if (!raw) return null;
+  const inputTokens = raw.input_tokens ?? 0;
+  const outputTokens = raw.output_tokens ?? 0;
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: raw.total_tokens ?? inputTokens + outputTokens,
+    reasoningTokens: raw.output_tokens_details?.reasoning_tokens ?? 0,
+    cachedTokens: raw.input_tokens_details?.cached_tokens ?? 0,
+  };
 }
 
 /** What a single coach turn cost, in provider terms — for the client's telemetry. */
@@ -750,7 +811,7 @@ export function parseOpenAIEvent(payload: string): OpenAIEvent {
     item?: { type?: string; call_id?: string; name?: string; arguments?: string };
     response?: {
       id?: string;
-      usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number };
+      usage?: ProviderUsage;
     };
   };
   try {
@@ -770,31 +831,17 @@ export function parseOpenAIEvent(payload: string): OpenAIEvent {
     };
   }
   if (event.type === "response.completed") {
-    const usage = event.response?.usage;
     return {
       kind: "completed",
       responseId: event.response?.id ?? null,
-      usage: usage
-        ? {
-            inputTokens: usage.input_tokens ?? 0,
-            outputTokens: usage.output_tokens ?? 0,
-            totalTokens: usage.total_tokens ?? 0,
-          }
-        : null,
+      usage: coachUsageFrom(event.response?.usage),
     };
   }
   if (event.type === "response.incomplete" || event.type === "response.failed") {
-    const usage = event.response?.usage;
     return {
       kind: "incomplete",
       responseId: event.response?.id ?? null,
-      usage: usage
-        ? {
-            inputTokens: usage.input_tokens ?? 0,
-            outputTokens: usage.output_tokens ?? 0,
-            totalTokens: usage.total_tokens ?? 0,
-          }
-        : null,
+      usage: coachUsageFrom(event.response?.usage),
     };
   }
   return { kind: "other" };
@@ -2285,7 +2332,11 @@ export async function maybeUpdateMemory(
       ].join("\n\n"),
       [{ role: "user", content: [{ type: "input_text", text: "Write the updated memory." }] }],
       400,
-      { model: config.models.chatFast, thinking: false },
+      {
+        model: config.models.chatFast,
+        thinking: false,
+        usage: { feature: "chat", subfeature: "memory", step: "memory" },
+      },
     );
 
     await prisma.coachMemory.upsert({
@@ -2656,7 +2707,7 @@ export async function runCoachChatStream(
       max_output_tokens: allowTools ? config.ai.toolTokens : config.ai.replyTokens,
     };
 
-    let result: StreamRound;
+    let result!: StreamRound;
     const roundStart = Date.now();
     let firstDeltaAt: number | null = null;
     const onDelta = (delta: string) => {
@@ -2664,27 +2715,61 @@ export async function runCoachChatStream(
       handlers.onDelta(delta);
     };
     try {
-      result = await streamRound(
-        baseUrl,
-        apiKey,
-        { ...baseBody, input, ...(previousId ? { previous_response_id: previousId } : {}) },
-        signal,
-        onDelta,
-      );
-    } catch (err) {
-      // Chaining can fail if the stored response is gone — retry once from full
-      // history, but only when nothing was forwarded yet. A failure *after* the
-      // first delta must not be replayed: the client already rendered that text,
-      // so a second attempt would duplicate it (and the stored answer would
-      // become partial + full concatenated). streamRound refuses its own retry
-      // in that case; this fallback must honour the same rule.
-      if (round === 0 && previousId && firstDeltaAt == null) {
-        previousId = null;
-        result = await streamRound(baseUrl, apiKey, { ...baseBody, input: convo }, signal, onDelta);
-      } else {
-        throw err;
+      try {
+        result = await streamRound(
+          baseUrl,
+          apiKey,
+          { ...baseBody, input, ...(previousId ? { previous_response_id: previousId } : {}) },
+          signal,
+          onDelta,
+        );
+      } catch (err) {
+        // Chaining can fail if the stored response is gone — retry once from full
+        // history, but only when nothing was forwarded yet. A failure *after* the
+        // first delta must not be replayed: the client already rendered that text,
+        // so a second attempt would duplicate it (and the stored answer would
+        // become partial + full concatenated). streamRound refuses its own retry
+        // in that case; this fallback must honour the same rule.
+        if (round === 0 && previousId && firstDeltaAt == null) {
+          previousId = null;
+          result = await streamRound(baseUrl, apiKey, { ...baseBody, input: convo }, signal, onDelta);
+        } else {
+          throw err;
+        }
       }
+    } catch (err) {
+      recordAiUsage({
+        feature: "chat",
+        subfeature: agentId,
+        agent: agentId,
+        sessionId: session.id,
+        model,
+        step: "model",
+        round,
+        latencyMs: Date.now() - roundStart,
+        status: "error",
+        errorCode: err instanceof AppError ? err.code : "AI_UNEXPECTED",
+      });
+      throw err;
     }
+    recordAiUsage({
+      feature: "chat",
+      subfeature: agentId,
+      agent: agentId,
+      sessionId: session.id,
+      model,
+      step: "model",
+      round,
+      inputTokens: result.usage?.inputTokens ?? 0,
+      outputTokens: result.usage?.outputTokens ?? 0,
+      reasoningTokens: result.usage?.reasoningTokens ?? 0,
+      cachedTokens: result.usage?.cachedTokens ?? 0,
+      totalTokens: result.usage?.totalTokens ?? 0,
+      latencyMs: Date.now() - roundStart,
+      ttftMs: firstDeltaAt == null ? null : firstDeltaAt - roundStart,
+      status: result.incomplete ? "incomplete" : "ok",
+      incomplete: result.incomplete,
+    });
     roundTimings.push({
       round,
       ms: Date.now() - roundStart,
@@ -2727,8 +2812,38 @@ export async function runCoachChatStream(
     const settled = await Promise.all(
       result.calls.map(async (call) => {
         const callStart = Date.now();
-        const output = await executeCoachTool(userId, call.name, call.args, today);
+        let output: unknown;
+        try {
+          output = await executeCoachTool(userId, call.name, call.args, today);
+        } catch (err) {
+          recordAiUsage({
+            feature: "chat",
+            subfeature: agentId,
+            agent: agentId,
+            sessionId: session.id,
+            model,
+            step: "tool",
+            round,
+            toolName: call.name,
+            latencyMs: Date.now() - callStart,
+            status: "error",
+            errorCode: err instanceof AppError ? err.code : "TOOL_ERROR",
+          });
+          throw err;
+        }
         toolTimings.push({ name: call.name, ms: Date.now() - callStart });
+        recordAiUsage({
+          feature: "chat",
+          subfeature: agentId,
+          agent: agentId,
+          sessionId: session.id,
+          model,
+          step: "tool",
+          round,
+          toolName: call.name,
+          latencyMs: Date.now() - callStart,
+          status: "ok",
+        });
         return { call, output, proposal: extractProposal(output) };
       }),
     );
@@ -2913,7 +3028,12 @@ export async function generateCoachPlan(
     instructions,
     [{ role: "user", content: [{ type: "input_text", text: "Create the program as JSON." }] }],
     6000,
-    { json: true, model: config.models.plan, reasoningEffort: "medium" },
+    {
+      json: true,
+      model: config.models.plan,
+      reasoningEffort: "medium",
+      usage: { feature: "plan_generate", subfeature: "generate" },
+    },
   );
 
   try {
@@ -2974,7 +3094,12 @@ export async function analyzePhysique(
     // Same reasoning-budget headroom as the meal path: the read is short, but a model that
     // thinks first can otherwise spend the whole ceiling and return nothing.
     1500,
-    { json: true, model: config.models.physique, reasoningEffort: "medium" },
+    {
+      json: true,
+      model: config.models.physique,
+      reasoningEffort: "medium",
+      usage: { feature: "physique", subfeature: "read" },
+    },
   );
 
   let parsed: { headline?: unknown; assessment?: unknown };
@@ -3134,7 +3259,12 @@ export async function analyzePhysiqueCheckin(
     // Reasoning headroom: the read is short, but a thinking model can spend the
     // whole budget before it writes the JSON.
     3000,
-    { json: true, model: config.models.physique, reasoningEffort: "medium" },
+    {
+      json: true,
+      model: config.models.physique,
+      reasoningEffort: "medium",
+      usage: { feature: "physique", subfeature: "checkin" },
+    },
   );
 
   return parsePhysiqueCheckinReading(raw);
@@ -3332,7 +3462,12 @@ export async function analyzeMeal(
     ],
     // Leave enough output headroom for structured meal details and JSON.
     3000,
-    { json: true, model: config.models.mealVision, reasoningEffort: "medium" },
+    {
+      json: true,
+      model: config.models.mealVision,
+      reasoningEffort: "medium",
+      usage: { feature: "meal_scan", subfeature: "photo" },
+    },
   );
 
   if (!raw.trim()) {

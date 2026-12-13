@@ -68,6 +68,45 @@ model AiUsage {
   @@map("ai_usage")
 }
 
+/// One provider call (or tool execution) for cost/step analytics. Metadata only:
+/// never prompts, replies, images or tool arguments. No FK on `user_id` so an
+/// analytics write can never fail a user request.
+model AiUsageEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  requestId       String?  @map("request_id") @db.Text
+  userId          String?  @map("user_id") @db.Uuid
+  /// chat | meal_scan | plan_generate | plan_parse | physique
+  feature         String   @db.Text
+  /// photo | read | checkin | generate | import | memory | …
+  subfeature      String?  @db.Text
+  agent           String?  @db.Text
+  model           String?  @db.Text
+  /// model | tool | parse | memory | turn
+  step            String   @db.Text
+  round           Int?
+  toolName        String?  @map("tool_name") @db.Text
+  sessionId       String?  @map("session_id") @db.Uuid
+  inputTokens     Int      @default(0) @map("input_tokens")
+  outputTokens    Int      @default(0) @map("output_tokens")
+  reasoningTokens Int      @default(0) @map("reasoning_tokens")
+  cachedTokens    Int      @default(0) @map("cached_tokens")
+  totalTokens     Int      @default(0) @map("total_tokens")
+  latencyMs       Int?     @map("latency_ms")
+  ttftMs          Int?     @map("ttft_ms")
+  /// ok | error | incomplete
+  status          String   @default("ok") @db.Text
+  errorCode       String?  @map("error_code") @db.Text
+  incomplete      Boolean  @default(false)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+  @@index([requestId])
+  @@index([userId, createdAt])
+  @@index([sessionId, createdAt])
+  @@map("ai_usage_events")
+}
+
 model DailyLog {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @map("user_id") @db.Uuid

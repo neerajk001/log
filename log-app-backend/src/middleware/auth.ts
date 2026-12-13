@@ -3,6 +3,7 @@ import { getAuth } from "@clerk/express";
 import * as Sentry from "@sentry/node";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/client";
+import { setRequestUserId } from "./requestContext";
 
 declare global {
   namespace Express {
@@ -103,6 +104,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   try {
     const userId = await findOrCreateUserByClerkId(clerkUserId);
     req.userId = userId;
+    // Scopes AI usage events written later in this request to the user.
+    setRequestUserId(userId);
     // Tags subsequent Sentry events on this request with the user.
     Sentry.getCurrentScope().setUser({ id: userId });
     next();

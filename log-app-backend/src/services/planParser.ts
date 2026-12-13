@@ -1,5 +1,6 @@
 import { config } from "../config";
 import { parsedPlanSchema, type ParsedPlan } from "../validation/schemas";
+import { recordAiUsage } from "./aiUsage";
 
 const SYSTEM_PROMPT = `You convert raw workout plan text into structured JSON.
 
@@ -64,13 +65,51 @@ type OpenAIInput =
   | { type: "input_text"; text: string }
   | { type: "input_file"; filename: string; file_data: string };
 
-async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
+type PlanUsage = {
+  input_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+  input_tokens_details?: { cached_tokens?: number };
+  output_tokens_details?: { reasoning_tokens?: number };
+};
+
+function recordPlanUsage(
+  subfeature: string,
+  startedAt: number,
+  status: "ok" | "error" | "incomplete",
+  errorCode: string | null,
+  usage: PlanUsage | null,
+): void {
+  const inputTokens = usage?.input_tokens ?? 0;
+  const outputTokens = usage?.output_tokens ?? 0;
+  recordAiUsage({
+    feature: "plan_parse",
+    subfeature,
+    model: config.models.parsing,
+    step: "parse",
+    inputTokens,
+    outputTokens,
+    reasoningTokens: usage?.output_tokens_details?.reasoning_tokens ?? 0,
+    cachedTokens: usage?.input_tokens_details?.cached_tokens ?? 0,
+    totalTokens: usage?.total_tokens ?? inputTokens + outputTokens,
+    latencyMs: Date.now() - startedAt,
+    status,
+    errorCode,
+    incomplete: status === "incomplete",
+  });
+}
+
+async function parsePlanParts(
+  input: OpenAIInput[],
+  subfeature: "text" | "pdf",
+): Promise<ParsedPlan> {
   const { baseUrl, apiKey } = config.ai;
   if (!apiKey) {
     console.error("[planParser] no AI_API_KEY configured");
     throw new PlanParseError("Plan import is unavailable right now — try again later.");
   }
 
+  const startedAt = Date.now();
   let response: Response;
   try {
     response = await fetch(`${baseUrl}/responses`, {
@@ -104,6 +143,7 @@ async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
     });
   } catch {
     console.error(`[planParser] could not reach ${new URL(baseUrl).host}`);
+    recordPlanUsage(subfeature, startedAt, "error", "UNREACHABLE", null);
     throw new PlanParseError("Plan import is unavailable right now — try again later.");
   }
 
@@ -120,10 +160,13 @@ async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
     });
     // The status, model and API message above are the diagnosis; the athlete gets plain
     // copy rather than an operator's error text.
+    recordPlanUsage(subfeature, startedAt, "error", "PROVIDER_ERROR", null);
     throw new PlanParseError("Plan import is unavailable right now — try again later.");
   }
 
   const data = (await response.json()) as {
+    status?: string;
+    usage?: PlanUsage;
     output?: { content?: { type?: string; text?: string }[] }[];
   };
   const rawText = data.output
@@ -132,9 +175,17 @@ async function parsePlanParts(input: OpenAIInput[]): Promise<ParsedPlan> {
 
   if (!rawText || rawText.trim().length === 0) {
     console.error("[planParser] model returned no content");
+    recordPlanUsage(subfeature, startedAt, "error", "EMPTY", data.usage ?? null);
     throw new PlanParseError("Couldn't read that plan — try pasting the text instead.");
   }
 
+  recordPlanUsage(
+    subfeature,
+    startedAt,
+    data.status === "incomplete" ? "incomplete" : "ok",
+    null,
+    data.usage ?? null,
+  );
   return parsePlanOutput(rawText);
 }
 
@@ -142,18 +193,21 @@ export function parsePlanText(text: string): Promise<ParsedPlan> {
   // NOTE: AI strings are shape-validated by zod but stored verbatim. Clients
   // must render them as plain text (React Native <Text>), never as HTML, or
   // stored payloads become stored-XSS.
-  return parsePlanParts([{ type: "input_text", text }]);
+  return parsePlanParts([{ type: "input_text", text }], "text");
 }
 
 export function parsePlanPdf(
   buffer: Buffer,
   mimeType = "application/pdf",
 ): Promise<ParsedPlan> {
-  return parsePlanParts([
-    {
-      type: "input_file",
-      filename: "workout-plan.pdf",
-      file_data: `data:${mimeType};base64,${buffer.toString("base64")}`,
-    },
-  ]);
+  return parsePlanParts(
+    [
+      {
+        type: "input_file",
+        filename: "workout-plan.pdf",
+        file_data: `data:${mimeType};base64,${buffer.toString("base64")}`,
+      },
+    ],
+    "pdf",
+  );
 }

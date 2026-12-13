@@ -1,0 +1,82 @@
+# AI Usage Analytics
+
+Phase 0 decisions and Phase 1 implementation notes for per-feature AI cost
+visibility. The dashboard itself (Next.js) is a later phase; this document is the
+contract the backend and that app share.
+
+## Why
+
+The coach/free-tier quota table (`ai_usage`) counts uses, not tokens. Prometheus
+counters (`coach_input_tokens_total`, …) are global and cover only coach chat, so
+there is no way to answer "what does a meal photo cost?" or "why did this turn
+use 9k input tokens?". This adds one event row per provider call, then rolls up
+and exposes it behind an admin API.
+
+## Decisions
+
+- **Store metadata, never content.** No prompts, replies, images or tool
+  arguments. User/session ids are allowed; prompts are not. This keeps the
+  table safe to query and export.
+- **One row per provider call** (`step = model`), plus one row per tool
+  execution (`step = tool`) and a turn-level error row when a turn fails before
+  any provider call. A turn's rows share `request_id`.
+- **Feature taxonomy** matches `services/entitlements.ts` (`chat`, `meal_scan`,
+  `plan_generate`, `plan_parse`, `physique`) with a free-form `subfeature`
+  (`photo`, `read`, `checkin`, `generate`, `import`, …) and `agent`.
+- **Correlation:** `X-Request-Id` middleware; the id is echoed to the client,
+  tagged on Sentry scopes, and written on every event via AsyncLocalStorage.
+- **No foreign key on `user_id`.** Analytics writes must never fail a user
+  request; a partial user reference is acceptable and keeps writes cheap. The
+  row is still scoped by internal user id.
+- **Retention (Phase 3):** raw events 90 days, daily rollups 2 years. Until the
+  rollup job ships, raw rows are the only storage.
+- **Auth (Phase 4):** admin API behind a Clerk allowlist
+  (`ADMIN_CLERK_USER_IDS`) plus an optional service token. Never `requireAuth`
+  alone.
+- **Cost (Phase 2):** versioned pricing module, not hardcoded queries; stored
+  per event so historical costs stay stable when prices change.
+- **Write safety:** bounded in-memory queue, batched `createMany`, drop-and-log
+  on failure, auto-flush disabled under `NODE_ENV=test` so unit tests never hit
+  the database.
+
+## Schema (Phase 1)
+
+`ai_usage_events` — see `prisma/schema.prisma`:
+
+| Column | Meaning |
+|---|---|
+| `request_id` | HTTP request / turn correlation id |
+| `user_id` | Internal user id (no FK) |
+| `feature`, `subfeature`, `agent` | Cost bucket |
+| `model` | Provider model id |
+| `step`, `round`, `tool_name` | `model`, `tool`, `parse`, `memory`, `turn` |
+| `session_id` | Coach session, when applicable |
+| `input_tokens`, `output_tokens` | Provider-reported |
+| `reasoning_tokens`, `cached_tokens`, `total_tokens` | Provider-reported detail |
+| `latency_ms`, `ttft_ms` | Wall time; TTFT for streaming rounds |
+| `status`, `error_code`, `incomplete` | `ok`, `error`, `incomplete` |
+
+Indexes cover the dashboard queries: recent events, feature over time, one
+request's waterfall, and one user's history.
+
+## Phases
+
+1. **Phase 1 (this change):** schema, request id, async recorder, instrumentation
+   of coach stream rounds, tools, non-stream calls (meal, plan, physique), and
+   plan parsing, plus tests.
+2. **Phase 2:** feature/model labels on Prometheus counters + cost model.
+3. **Phase 3:** daily rollups + retention job.
+4. **Phase 4:** admin read API + admin auth.
+5. **Phase 5:** budgets/alerts.
+6. **Phase 6 (optional):** server-side PostHog events for all features.
+7. **Phase 7:** Next.js dashboard consuming the admin API.
+
+## Operational notes
+
+- Events are best-effort: a database outage drops the queued batch and logs a
+  warning; the AI reply is unaffected.
+- The queue is per-process; the backend currently runs one `param-api`
+  container, and Phase 3's rollup job assumes a single writer with an advisory
+  lock for safety.
+- `GET /metrics` is unchanged in Phase 1; per-feature token metrics arrive in
+  Phase 2.

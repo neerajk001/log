@@ -10,6 +10,7 @@ import { rateLimit } from "../middleware/rateLimit";
 import { requireFeature } from "../middleware/entitlements";
 import { validate } from "../middleware/validate";
 import { analyzePhysique, generateCoachPlan, runCoachChatStream } from "../services/coach";
+import { recordAiUsage } from "../services/aiUsage";
 import {
   createPhysiqueCheckin,
   deleteAllPhysiqueCheckins,
@@ -400,6 +401,17 @@ router.post(
       // Count it by code so failure rate is visible on the dashboard.
       const code = err instanceof AppError ? err.code : "COACH_UNEXPECTED";
       incrementCounter("coach_failures_total", { code });
+      // A turn can fail before any provider call (session/context/persist);
+      // record it once so failed turns are visible in the usage timeline too.
+      recordAiUsage({
+        feature: "chat",
+        subfeature: agent ?? "chat",
+        agent: agent ?? undefined,
+        sessionId: sessionId ?? null,
+        step: "turn",
+        status: "error",
+        errorCode: code,
+      });
       if (!(err instanceof AppError)) {
         // Unexpected failures (a transient DB error, a bug) get the full detail
         // in the server log — the client must never see raw internals like

@@ -8,6 +8,7 @@ import { clerkMiddleware } from "@clerk/express";
 import { isAllowedOrigin } from "./cors";
 import { errorHandler } from "./middleware/errorHandler";
 import { requestTiming } from "./middleware/requestTiming";
+import { requestContext } from "./middleware/requestContext";
 import { config } from "./config";
 import { checkDatabaseReadiness } from "./db/readiness";
 import { renderMetrics } from "./utils/metricRegistry";
@@ -39,6 +40,10 @@ app.use(
   }),
 );
 
+// Correlation id first: it wraps the rest of the chain so AI usage events,
+// Sentry tags and the echoed response header all share one turn id.
+app.use(requestContext);
+
 // Phase 0 instrumentation: per-request timing in every env (dev logger folded in).
 // One line per request, redacted path, no PII — aggregate into p50/p95 per endpoint.
 app.use(requestTiming);
@@ -49,8 +54,8 @@ app.use(cors({
     return callback(null, false);
   },
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "Accept"],
-  exposedHeaders: ["Content-Type"],
+  allowedHeaders: ["Content-Type", "Authorization", "Accept", "X-Request-Id"],
+  exposedHeaders: ["Content-Type", "X-Request-Id"],
   credentials: true,
   maxAge: 86400,
 }));

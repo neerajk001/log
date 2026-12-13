@@ -39,6 +39,36 @@ never write here — their requests are unlimited.
 
 Unique on `(user_id, feature, period_start)`.
 
+### `ai_usage_events`
+
+Per-provider-call cost and step telemetry (see `ai-usage-analytics.md`). One row
+per model round, tool execution or parse call; rows from one turn share
+`request_id`. Metadata only — no prompts, replies, images or tool arguments.
+
+| column           | type          | notes |
+|------------------|---------------|-------|
+| id               | uuid, PK      | |
+| request_id       | text, nullable | `X-Request-Id` correlation id |
+| user_id          | uuid, nullable | internal user id; intentionally **no FK** so analytics writes never fail a request |
+| feature          | text, not null | `chat` \| `meal_scan` \| `plan_generate` \| `plan_parse` \| `physique` |
+| subfeature       | text, nullable | `photo`, `read`, `checkin`, `generate`, `import`, `memory`, … |
+| agent            | text, nullable | coach agent id |
+| model            | text, nullable | provider model id |
+| step             | text, not null | `model` \| `tool` \| `parse` \| `memory` \| `turn` |
+| round            | integer, nullable | tool-loop round (0-based) |
+| tool_name        | text, nullable | tool executed for `step = tool` |
+| session_id       | uuid, nullable | coach session |
+| input_tokens, output_tokens | integer, default 0 | provider-reported |
+| reasoning_tokens, cached_tokens, total_tokens | integer, default 0 | provider-reported detail |
+| latency_ms, ttft_ms | integer, nullable | wall time; TTFT for streaming |
+| status           | text, default `ok` | `ok` \| `error` \| `incomplete` |
+| error_code       | text, nullable | app error code on failures |
+| incomplete       | boolean, default false | response was truncated |
+| created_at       | timestamptz, default now() | |
+
+Indexes: `(created_at)`, `(feature, created_at)`, `(request_id)`,
+`(user_id, created_at)`, `(session_id, created_at)`.
+
 ### `billing_events`
 
 RevenueCat webhook audit log. One row per delivered event; the unique event id

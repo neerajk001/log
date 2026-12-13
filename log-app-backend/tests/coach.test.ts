@@ -32,6 +32,12 @@ const mocks = vi.hoisted(() => ({
   upsertMemory: vi.fn(),
 }));
 
+const usageHooks = vi.hoisted(() => ({ recordAiUsage: vi.fn() }));
+
+vi.mock("../src/services/aiUsage", () => ({
+  recordAiUsage: usageHooks.recordAiUsage,
+}));
+
 vi.mock("../src/db/client", () => ({
   prisma: {
     coachProfile: { findUnique: mocks.findUniqueProfile },
@@ -114,6 +120,7 @@ beforeEach(() => {
   mocks.createSession.mockReset().mockResolvedValue({ id: "sess-1" });
   mocks.findUniqueMemory.mockReset().mockResolvedValue(null);
   mocks.upsertMemory.mockReset().mockResolvedValue({});
+  usageHooks.recordAiUsage.mockReset();
 });
 
 afterEach(() => {
@@ -591,14 +598,26 @@ describe("parseOpenAIEvent", () => {
           type: "response.completed",
           response: {
             id: "resp_1",
-            usage: { input_tokens: 1200, output_tokens: 80, total_tokens: 1280 },
+            usage: {
+              input_tokens: 1200,
+              output_tokens: 80,
+              total_tokens: 1280,
+              input_tokens_details: { cached_tokens: 400 },
+              output_tokens_details: { reasoning_tokens: 20 },
+            },
           },
         }),
       ),
     ).toEqual({
       kind: "completed",
       responseId: "resp_1",
-      usage: { inputTokens: 1200, outputTokens: 80, totalTokens: 1280 },
+      usage: {
+        inputTokens: 1200,
+        outputTokens: 80,
+        totalTokens: 1280,
+        reasoningTokens: 20,
+        cachedTokens: 400,
+      },
     });
   });
 
@@ -1515,6 +1534,23 @@ describe("coach turn latency (perf)", () => {
     });
 
     expect(usage).toEqual([{ input_tokens: 1200, output_tokens: 45, rounds: 1 }]);
+    // The same round is persisted for the usage dashboard with its bucket and
+    // token detail (streaming usage is otherwise only forwarded to the client).
+    expect(usageHooks.recordAiUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        feature: "chat",
+        step: "model",
+        round: 0,
+        sessionId: "sess-1",
+        model: expect.any(String),
+        inputTokens: 1200,
+        outputTokens: 45,
+        totalTokens: 1245,
+        reasoningTokens: 0,
+        cachedTokens: 0,
+        status: "ok",
+      }),
+    );
   });
 
   it("pings status before the first model round so a slow first token isn't dead air", async () => {
