@@ -53,6 +53,7 @@ and exposes it behind an admin API.
 | `session_id` | Coach session, when applicable |
 | `input_tokens`, `output_tokens` | Provider-reported |
 | `reasoning_tokens`, `cached_tokens`, `total_tokens` | Provider-reported detail |
+| `cost_usd` | USD at write time, from configured pricing; null if unpriced |
 | `latency_ms`, `ttft_ms` | Wall time; TTFT for streaming rounds |
 | `status`, `error_code`, `incomplete` | `ok`, `error`, `incomplete` |
 
@@ -61,15 +62,36 @@ request's waterfall, and one user's history.
 
 ## Phases
 
-1. **Phase 1 (this change):** schema, request id, async recorder, instrumentation
+1. **Phase 1 (shipped):** schema, request id, async recorder, instrumentation
    of coach stream rounds, tools, non-stream calls (meal, plan, physique), and
    plan parsing, plus tests.
-2. **Phase 2:** feature/model labels on Prometheus counters + cost model.
+2. **Phase 2 (this change):** feature/model labels on the token counters (single
+   increment point in the recorder) and per-event `cost_usd` from a
+   configuration-driven pricing module.
 3. **Phase 3:** daily rollups + retention job.
 4. **Phase 4:** admin read API + admin auth.
 5. **Phase 5:** budgets/alerts.
 6. **Phase 6 (optional):** server-side PostHog events for all features.
 7. **Phase 7:** Next.js dashboard consuming the admin API.
+
+## Pricing configuration (Phase 2)
+
+Rates are config, not code — a wrong hardcoded rate would silently corrupt
+history. Set `AI_PRICING_JSON` with USD per 1M tokens:
+
+```json
+{"gpt-6-luna":{"inputPer1M":1.25,"cachedInputPer1M":0.125,"outputPer1M":10}}
+```
+
+For a single-model deployment, flat `AI_PRICE_INPUT_PER_1M`,
+`AI_PRICE_CACHED_INPUT_PER_1M` (optional, defaults to input) and
+`AI_PRICE_OUTPUT_PER_1M` also work; JSON entries win. `AI_PRICING_VERSION` is
+optional metadata for operators. Unknown models fall back to the flat rates.
+With no rates configured, `cost_usd` is null but tokens are still exact, so cost
+can be backfilled later.
+
+Cost math: uncached input at the input rate, cached input at the cached rate,
+output (which includes reasoning tokens) at the output rate.
 
 ## Operational notes
 
@@ -78,5 +100,6 @@ request's waterfall, and one user's history.
 - The queue is per-process; the backend currently runs one `param-api`
   container, and Phase 3's rollup job assumes a single writer with an advisory
   lock for safety.
-- `GET /metrics` is unchanged in Phase 1; per-feature token metrics arrive in
-  Phase 2.
+- `GET /metrics` exposes token rates grouped by `feature` and `model`; the
+  recorder increments them for every AI path, so they never drift from the
+  events table. Labels stay bounded: no user or session ids in Prometheus.

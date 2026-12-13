@@ -13,11 +13,21 @@ import {
   resetAiUsageRecorder,
 } from "../src/services/aiUsage";
 import { runWithRequestContext } from "../src/middleware/requestContext";
+import { renderMetrics, resetMetrics } from "../src/utils/metricRegistry";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const PRICING_ENVS = [
+  "AI_PRICING_JSON",
+  "AI_PRICE_INPUT_PER_1M",
+  "AI_PRICE_CACHED_INPUT_PER_1M",
+  "AI_PRICE_OUTPUT_PER_1M",
+] as const;
+
 beforeEach(() => {
   resetAiUsageRecorder();
+  resetMetrics();
+  for (const name of PRICING_ENVS) delete process.env[name];
   mocks.createMany.mockReset().mockResolvedValue({ count: 1 });
 });
 
@@ -63,6 +73,7 @@ describe("recordAiUsage", () => {
       reasoningTokens: 7,
       cachedTokens: 4,
       totalTokens: 150,
+      costUsd: null,
       latencyMs: 850,
       ttftMs: 300,
       status: "ok",
@@ -105,6 +116,33 @@ describe("recordAiUsage", () => {
       reasoningTokens: 2,
       totalTokens: 0,
     });
+  });
+
+  it("freezes cost from configured pricing and labels token metrics", async () => {
+    process.env.AI_PRICING_JSON = JSON.stringify({
+      "gpt-6-luna": { inputPer1M: 1, cachedInputPer1M: 0.5, outputPer1M: 4 },
+    });
+    recordAiUsage({
+      feature: "chat",
+      model: "gpt-6-luna",
+      step: "model",
+      inputTokens: 1_000,
+      cachedTokens: 400,
+      outputTokens: 50,
+    });
+    await flushAiUsage();
+
+    const row = mocks.createMany.mock.calls[0][0].data[0];
+    // 600 uncached @ $1 + 400 cached @ $0.5 + 50 output @ $4, per 1M.
+    expect(row.costUsd).toBeCloseTo(0.001, 6);
+
+    const metrics = renderMetrics();
+    expect(metrics).toContain(
+      'coach_input_tokens_total{feature="chat",model="gpt-6-luna"} 1000',
+    );
+    expect(metrics).toContain(
+      'coach_output_tokens_total{feature="chat",model="gpt-6-luna"} 50',
+    );
   });
 
   it("never throws when the database write fails", async () => {

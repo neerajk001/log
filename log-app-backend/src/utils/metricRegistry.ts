@@ -37,12 +37,12 @@ const COUNTERS = {
     labelNames: [],
   },
   coach_input_tokens_total: {
-    help: "Provider-reported input tokens across coach turns.",
-    labelNames: [],
+    help: "Provider-reported input tokens, by feature and model.",
+    labelNames: ["feature", "model"],
   },
   coach_output_tokens_total: {
-    help: "Provider-reported output tokens across coach turns.",
-    labelNames: [],
+    help: "Provider-reported output tokens, by feature and model.",
+    labelNames: ["feature", "model"],
   },
   coach_tool_calls_total: {
     help: "Coach tool executions, by tool name.",

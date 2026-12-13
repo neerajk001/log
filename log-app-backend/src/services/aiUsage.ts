@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db/client";
+import { estimateAiCostUsd } from "../config/aiPricing";
 import { getRequestContext } from "../middleware/requestContext";
+import { incrementCounter } from "../utils/metricRegistry";
 
 /**
  * Per-call AI usage analytics (see `ai-usage-analytics.md`).
@@ -80,6 +82,8 @@ function toRow(record: AiUsageRecord): Row {
   const context = getRequestContext();
   const inputTokens = int(record.inputTokens);
   const outputTokens = int(record.outputTokens);
+  const cachedTokens = int(record.cachedTokens);
+  const model = record.model ?? null;
   const totalTokens = record.totalTokens == null
     ? inputTokens + outputTokens
     : int(record.totalTokens);
@@ -91,7 +95,7 @@ function toRow(record: AiUsageRecord): Row {
     feature: record.feature,
     subfeature: record.subfeature ?? null,
     agent: record.agent ?? null,
-    model: record.model ?? null,
+    model,
     step: record.step ?? "model",
     round: optionalInt(record.round),
     toolName: record.toolName ?? null,
@@ -99,8 +103,10 @@ function toRow(record: AiUsageRecord): Row {
     inputTokens,
     outputTokens,
     reasoningTokens: int(record.reasoningTokens),
-    cachedTokens: int(record.cachedTokens),
+    cachedTokens,
     totalTokens,
+    // Frozen at write time so later price changes never rewrite history.
+    costUsd: estimateAiCostUsd(model, { inputTokens, cachedTokens, outputTokens }),
     latencyMs: optionalInt(record.latencyMs),
     ttftMs: optionalInt(record.ttftMs),
     status: status(record.status),
@@ -124,7 +130,16 @@ function scheduleFlush(): void {
 /** Queue one event. Never throws. */
 export function recordAiUsage(record: AiUsageRecord): void {
   try {
-    queue.push(toRow(record));
+    const row = toRow(record);
+    queue.push(row);
+    // Forward provider tokens to Prometheus with bounded labels. This is the
+    // single increment point for every AI path (chat, meal, plan, physique),
+    // so the counters never drift from the events table.
+    if (row.step !== "tool" && ((row.inputTokens ?? 0) > 0 || (row.outputTokens ?? 0) > 0)) {
+      const labels = { feature: row.feature, model: row.model ?? "unknown" };
+      incrementCounter("coach_input_tokens_total", labels, row.inputTokens ?? 0);
+      incrementCounter("coach_output_tokens_total", labels, row.outputTokens ?? 0);
+    }
     if (queue.length > MAX_QUEUE) {
       // Drop the oldest row: a burst must not grow memory without bound. Recent
       // events are the ones an operator is most likely to inspect.

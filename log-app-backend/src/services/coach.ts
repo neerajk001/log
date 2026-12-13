@@ -2915,8 +2915,8 @@ export async function runCoachChatStream(
   // Same facts, aggregated for the scrape endpoint.
   incrementCounter("coach_turns_total");
   incrementCounter("coach_rounds_total", {}, roundTimings.length);
-  incrementCounter("coach_input_tokens_total", {}, totalInput);
-  incrementCounter("coach_output_tokens_total", {}, totalOutput);
+  // Token counters now carry feature/model labels and are incremented by the
+  // usage recorder for every AI path, not just chat — see services/aiUsage.ts.
   for (const tool of usedTools) incrementCounter("coach_tool_calls_total", { tool });
 
   const answer = full.trim();

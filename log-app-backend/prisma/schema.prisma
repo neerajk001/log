@@ -91,6 +91,8 @@ model AiUsageEvent {
   reasoningTokens Int      @default(0) @map("reasoning_tokens")
   cachedTokens    Int      @default(0) @map("cached_tokens")
   totalTokens     Int      @default(0) @map("total_tokens")
+  /// USD cost at write time; null when no price is configured for the model.
+  costUsd         Decimal? @map("cost_usd") @db.Decimal(12, 6)
   latencyMs       Int?     @map("latency_ms")
   ttftMs          Int?     @map("ttft_ms")
   /// ok | error | incomplete

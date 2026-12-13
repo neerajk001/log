@@ -49,8 +49,8 @@ describe("metricRegistry", () => {
 
   it("renders coach cost counters, including zero-label series", () => {
     incrementCounter("coach_turns_total");
-    incrementCounter("coach_input_tokens_total", {}, 1200);
-    incrementCounter("coach_output_tokens_total", {}, 45);
+    incrementCounter("coach_input_tokens_total", { feature: "chat", model: "gpt-6-luna" }, 1200);
+    incrementCounter("coach_output_tokens_total", { feature: "chat", model: "gpt-6-luna" }, 45);
     incrementCounter("coach_tool_calls_total", { tool: "get_meals" });
     incrementCounter("coach_provider_retries_total", { kind: "stream" });
     incrementCounter("coach_failures_total", { code: "COACH_UNREACHABLE" });
@@ -58,8 +58,12 @@ describe("metricRegistry", () => {
 
     const out = renderMetrics();
     expect(out).toContain("coach_turns_total 1");
-    expect(out).toContain("coach_input_tokens_total 1200");
-    expect(out).toContain("coach_output_tokens_total 45");
+    expect(out).toContain(
+      'coach_input_tokens_total{feature="chat",model="gpt-6-luna"} 1200',
+    );
+    expect(out).toContain(
+      'coach_output_tokens_total{feature="chat",model="gpt-6-luna"} 45',
+    );
     expect(out).toContain('coach_tool_calls_total{tool="get_meals"} 1');
     expect(out).toContain('coach_provider_retries_total{kind="stream"} 1');
     expect(out).toContain('coach_failures_total{code="COACH_UNREACHABLE"} 1');

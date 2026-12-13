@@ -60,6 +60,7 @@ per model round, tool execution or parse call; rows from one turn share
 | session_id       | uuid, nullable | coach session |
 | input_tokens, output_tokens | integer, default 0 | provider-reported |
 | reasoning_tokens, cached_tokens, total_tokens | integer, default 0 | provider-reported detail |
+| cost_usd         | numeric(12,6), nullable | USD frozen at write time from configured pricing; null when unpriced |
 | latency_ms, ttft_ms | integer, nullable | wall time; TTFT for streaming |
 | status           | text, default `ok` | `ok` \| `error` \| `incomplete` |
 | error_code       | text, nullable | app error code on failures |
