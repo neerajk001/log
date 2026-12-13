@@ -1,6 +1,10 @@
 import { initSentry } from "./sentry";
 import { config, validateRuntimeConfig } from "./config";
 import { prisma } from "./db/client";
+import {
+  startAiUsageRollupJob,
+  stopAiUsageRollupJob,
+} from "./jobs/aiUsageRollupScheduler";
 import app from "./app";
 
 initSentry();
@@ -12,11 +16,13 @@ console.log(
 
 const server = app.listen(config.port, () => {
   console.log(`Log API running on port ${config.port} [${config.nodeEnv}]`);
+  startAiUsageRollupJob();
 });
 
 /** Let in-flight requests finish before the container is killed. */
 function shutdown(signal: string): void {
   console.log(`[shutdown] ${signal} received, draining connections`);
+  stopAiUsageRollupJob();
   const force = setTimeout(() => {
     console.error("[shutdown] drain timed out");
     process.exit(1);

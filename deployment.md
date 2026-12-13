@@ -113,6 +113,13 @@ Starter panels (PromQL):
 | Tool usage (top 5) | `topk(5, sum by (tool) (rate(coach_tool_calls_total[1h])))` |
 | Requests by route | `sum by (route) (rate(http_requests_total[5m]))` |
 
+- **AI rollups:** the API process runs the Phase 3 rollup/retention job itself
+  (first pass ~60s after boot, then every 6h). It is advisory-locked, so a
+  rolling restart cannot double-write. Logs start with `[aiUsageRollup]`; tune
+  with `AI_USAGE_ROLLUP_ENABLED`, `AI_USAGE_ROLLUP_INTERVAL_HOURS`,
+  `AI_USAGE_ROLLUP_LOOKBACK_DAYS`, `AI_USAGE_RAW_RETENTION_DAYS` and
+  `AI_USAGE_ROLLUP_RETENTION_DAYS`. No host cron entry is needed.
+
 - **Client-side cost/latency:** the mobile app emits PostHog events
   `coach_turn` (latency), `coach_tokens` (input/output tokens per turn) and
   `meal_analyze` (photo analysis latency + confidence) — build those into the

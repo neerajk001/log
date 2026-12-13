@@ -3,6 +3,46 @@ import { parseAllowedOrigins } from "../cors";
 
 dotenv.config();
 
+export interface AiUsageJobConfig {
+  enabled: boolean;
+  intervalHours: number;
+  lookbackDays: number;
+  rawRetentionDays: number;
+  rollupRetentionDays: number;
+}
+
+function clampInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const value = parseInt(raw ?? "", 10);
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+/** Rollup/retention knobs, parsed defensively so a typo cannot delete too much. */
+export function parseAiUsageJobConfig(env: NodeJS.ProcessEnv): AiUsageJobConfig {
+  const rawRetentionDays = clampInt(env.AI_USAGE_RAW_RETENTION_DAYS, 90, 7, 3650);
+  return {
+    enabled: env.AI_USAGE_ROLLUP_ENABLED !== "false",
+    intervalHours: clampInt(env.AI_USAGE_ROLLUP_INTERVAL_HOURS, 6, 1, 168),
+    lookbackDays: clampInt(
+      env.AI_USAGE_ROLLUP_LOOKBACK_DAYS,
+      7,
+      1,
+      rawRetentionDays,
+    ),
+    rawRetentionDays,
+    // Rollups must outlive raw events, otherwise the dashboard loses history.
+    rollupRetentionDays: Math.max(
+      rawRetentionDays,
+      clampInt(env.AI_USAGE_ROLLUP_RETENTION_DAYS, 730, 90, 3650),
+    ),
+  };
+}
+
 export const config = {
   port: parseInt(process.env.PORT || "3000", 10),
   nodeEnv: process.env.NODE_ENV || "development",
@@ -65,6 +105,9 @@ export const config = {
     // observed slow successes, or it converts slow replies into failures.
     stallMs: Math.max(0, parseInt(process.env.AI_STALL_MS || "0", 10) || 0),
   },
+  // Phase 3 cost analytics: daily rollups + retention run inside the API
+  // process, guarded by a Postgres advisory lock (one writer).
+  aiUsage: parseAiUsageJobConfig(process.env),
   // Freemium: the trial is server-managed (no store dependency), and every
   // billable AI path has a free allowance so the app can be tried without a
   // purchase. Pro removes the AI limits and unlocks the wide analytics ranges.

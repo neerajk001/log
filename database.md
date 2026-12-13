@@ -70,6 +70,27 @@ per model round, tool execution or parse call; rows from one turn share
 Indexes: `(created_at)`, `(feature, created_at)`, `(request_id)`,
 `(user_id, created_at)`, `(session_id, created_at)`.
 
+### `ai_usage_daily`
+
+Phase 3 rollup of `ai_usage_events`, one row per UTC day × feature × subfeature
+× model. Empty strings stand in for a missing subfeature/model. Token and
+latency columns are `bigint` sums; latency/TTFT sample counts keep averages
+derivable. `cost_usd` is the sum of priced events (null if none were priced).
+
+| column | type | notes |
+|--------|------|-------|
+| day | date, PK part | UTC day |
+| feature, subfeature, model | text, PK parts | empty string = absent |
+| events_count, ok_count, error_count, incomplete_count | integer | event counts |
+| input_tokens, output_tokens, reasoning_tokens, cached_tokens, total_tokens | bigint | sums |
+| cost_usd | numeric(16,6), nullable | summed per-event USD |
+| latency_ms_sum, ttft_ms_sum | bigint | sums |
+| latency_samples, ttft_samples | integer | non-null sample counts |
+| updated_at | timestamptz | last rollup pass |
+
+Primary key `(day, feature, subfeature, model)`; index on `day`. Raw events are
+retained 90 days and rollups 2 years by default (see `ai-usage-analytics.md`).
+
 ### `billing_events`
 
 RevenueCat webhook audit log. One row per delivered event; the unique event id

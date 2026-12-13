@@ -109,6 +109,35 @@ model AiUsageEvent {
   @@map("ai_usage_events")
 }
 
+/// Daily cost rollup (see `ai-usage-analytics.md`, Phase 3). Empty strings stand
+/// in for NULL subfeature/model so the primary key is a plain unique tuple.
+model AiUsageDaily {
+  day               DateTime @db.Date
+  feature           String   @db.Text
+  subfeature        String   @default("") @db.Text
+  model             String   @default("") @db.Text
+  eventsCount       Int      @default(0) @map("events_count")
+  okCount           Int      @default(0) @map("ok_count")
+  errorCount        Int      @default(0) @map("error_count")
+  incompleteCount   Int      @default(0) @map("incomplete_count")
+  inputTokens       BigInt   @default(0) @map("input_tokens")
+  outputTokens      BigInt   @default(0) @map("output_tokens")
+  reasoningTokens   BigInt   @default(0) @map("reasoning_tokens")
+  cachedTokens      BigInt   @default(0) @map("cached_tokens")
+  totalTokens       BigInt   @default(0) @map("total_tokens")
+  /// Sum of per-event cost; null when no event in the bucket had a price.
+  costUsd           Decimal? @map("cost_usd") @db.Decimal(16, 6)
+  latencyMsSum      BigInt   @default(0) @map("latency_ms_sum")
+  latencySamples    Int      @default(0) @map("latency_samples")
+  ttftMsSum         BigInt   @default(0) @map("ttft_ms_sum")
+  ttftSamples       Int      @default(0) @map("ttft_samples")
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  @@id([day, feature, subfeature, model])
+  @@index([day])
+  @@map("ai_usage_daily")
+}
+
 model DailyLog {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @map("user_id") @db.Uuid

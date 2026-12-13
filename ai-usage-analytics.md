@@ -28,8 +28,8 @@ and exposes it behind an admin API.
 - **No foreign key on `user_id`.** Analytics writes must never fail a user
   request; a partial user reference is acceptable and keeps writes cheap. The
   row is still scoped by internal user id.
-- **Retention (Phase 3):** raw events 90 days, daily rollups 2 years. Until the
-  rollup job ships, raw rows are the only storage.
+- **Retention (Phase 3):** raw events 90 days, daily rollups 2 years, enforced by
+  the in-process scheduled job.
 - **Auth (Phase 4):** admin API behind a Clerk allowlist
   (`ADMIN_CLERK_USER_IDS`) plus an optional service token. Never `requireAuth`
   alone.
@@ -60,15 +60,31 @@ and exposes it behind an admin API.
 Indexes cover the dashboard queries: recent events, feature over time, one
 request's waterfall, and one user's history.
 
+### Rollups (Phase 3)
+
+`ai_usage_daily` aggregates the same raw fields per UTC day × feature ×
+subfeature × model: event/ok/error/incomplete counts, token sums, `cost_usd`,
+and latency/TTFT sums with sample counts (so averages stay derivable). Empty
+strings stand in for missing subfeature/model, keeping the primary key simple.
+
+The job recomputes a rolling window (default 7 days), closes any gap since the
+newest rollup after downtime, and backfills all retained raw days when the table
+is empty. Inside one transaction it takes `pg_try_advisory_xact_lock`, replaces
+the window's rows, prunes rollups older than the rollup horizon, then deletes
+expired raw events in batches of 5,000. A locked pass exits without changes, so
+overlapping deploys are safe.
+
 ## Phases
 
 1. **Phase 1 (shipped):** schema, request id, async recorder, instrumentation
    of coach stream rounds, tools, non-stream calls (meal, plan, physique), and
    plan parsing, plus tests.
-2. **Phase 2 (this change):** feature/model labels on the token counters (single
+2. **Phase 2 (shipped):** feature/model labels on the token counters (single
    increment point in the recorder) and per-event `cost_usd` from a
    configuration-driven pricing module.
-3. **Phase 3:** daily rollups + retention job.
+3. **Phase 3 (this change):** daily `ai_usage_daily` rollups, 90-day raw
+   retention, 2-year rollup retention, run in-process under a Postgres advisory
+   lock. First run backfills everything still retained.
 4. **Phase 4:** admin read API + admin auth.
 5. **Phase 5:** budgets/alerts.
 6. **Phase 6 (optional):** server-side PostHog events for all features.
@@ -98,8 +114,14 @@ output (which includes reasoning tokens) at the output rate.
 - Events are best-effort: a database outage drops the queued batch and logs a
   warning; the AI reply is unaffected.
 - The queue is per-process; the backend currently runs one `param-api`
-  container, and Phase 3's rollup job assumes a single writer with an advisory
-  lock for safety.
+  container, and the rollup job's advisory lock makes extra instances safe.
+- The rollup/retention job runs inside the API process: first pass ~60s after
+  boot, then every 6h (`AI_USAGE_ROLLUP_INTERVAL_HOURS`). Retention defaults:
+  90 days raw, 730 days rollups. Disable with `AI_USAGE_ROLLUP_ENABLED=false`.
+  No external cron is required. The table-empty first run backfills all retained
+  days and downtime gaps are closed automatically; to force a wider rebuild,
+  temporarily raise `AI_USAGE_ROLLUP_LOOKBACK_DAYS` (up to the raw horizon) and
+  wait for the next pass.
 - `GET /metrics` exposes token rates grouped by `feature` and `model`; the
   recorder increments them for every AI path, so they never drift from the
   events table. Labels stay bounded: no user or session ids in Prometheus.
