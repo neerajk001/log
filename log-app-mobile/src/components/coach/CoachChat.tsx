@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -14,7 +16,6 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { makeUseStyles, useTheme } from "../../theme/ThemeContext";
 import { radii, spacing } from "../../theme/spacing";
 import { ScreenHeader } from "../ScreenHeader";
@@ -35,7 +36,13 @@ const AGENT_LABELS: Record<AgentId, string> = {
   meal: "Meals",
   training: "Training",
 };
-const AGENT_ORDER: AgentId[] = ["general", "meal", "training"];
+export const AGENT_ORDER: AgentId[] = ["general", "meal", "training"];
+const PLACEHOLDERS: Record<AgentId, string> = {
+  general: "Ask about your progress...",
+  meal: "What did you eat?",
+  training: "Ask about your workout...",
+};
+
 const COMPOSER_CONTROL_SIZE = 44;
 
 const STARTERS = [
@@ -44,6 +51,68 @@ const STARTERS = [
   "How's my protein intake?",
   "Should I change my calories?",
 ];
+
+export function CoachHeader({ agent, selectAgent, title, onBack, scrollX, pageWidth = 0 }: {
+  agent: AgentId;
+  selectAgent: (id: AgentId) => void;
+  title?: string;
+  onBack?: () => void;
+  scrollX?: Animated.Value;
+  pageWidth?: number;
+}) {
+  const styles = useStyles();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const indicatorX = useMemo(() => {
+    if (!scrollX || !pageWidth) return null;
+    const tabWidth = (pageWidth - 2 * spacing.screen) / AGENT_ORDER.length;
+    return Animated.multiply(scrollX, tabWidth / pageWidth);
+  }, [scrollX, pageWidth]);
+  return (
+    <>
+      <ScreenHeader
+        variant={scrollX ? "page" : "detail"}
+        title={title ?? "Coach"}
+        titleStyle={styles.chatTitle}
+        style={styles.header}
+        onBack={onBack ?? (() => router.back())}
+        right={
+          <>
+            <IconButton
+              name="time-outline"
+              accessibilityLabel="Chat history"
+              onPress={() => router.navigate("/coach/sessions" as never)}
+            />
+            <IconButton
+              name="ellipsis-vertical"
+              accessibilityLabel="Coach menu"
+              onPress={() => setMenuOpen(true)}
+            />
+          </>
+        }
+      />
+
+      <View style={styles.agentTabs} accessibilityRole="tablist">
+        {AGENT_ORDER.map((id) => (
+          <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: agent === id }}
+            onPress={() => selectAgent(id)} style={[styles.agentTab, !scrollX && agent === id && styles.agentTabActive]}>
+            <Text style={[styles.agentLabel, agent === id && styles.agentLabelActive]}>{AGENT_LABELS[id]}</Text>
+          </Pressable>
+        ))}
+        {indicatorX && (
+          <Animated.View pointerEvents="none" style={[styles.indicator, {
+            transform: [{ translateX: indicatorX }],
+          }]} />
+        )}
+      </View>
+
+      <CoachMenuSheet
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        agent={agent}
+      />
+    </>
+  );
+}
 
 /**
  * Coach chat, used for both a fresh chat (`sessionId` omitted — created on the
@@ -58,7 +127,6 @@ export function CoachChat({
   richLanding = false,
   chatLanding = false,
   onBack,
-  onSelectAgent,
   visible = true,
 }: {
   sessionId?: string;
@@ -72,7 +140,6 @@ export function CoachChat({
   /** Full-chat welcome: greeting bubble plus prompt list. */
   chatLanding?: boolean;
   onBack?: () => void;
-  onSelectAgent?: (agent: AgentId) => void;
   /** Inactive Coach tab threads stay mounted to preserve their state. */
   visible?: boolean;
 }) {
@@ -93,25 +160,20 @@ export function CoachChat({
     injectAssistant,
     agent,
   } = useCoachChat(sessionId, initialAgent, localDate);
-  const insets = useSafeAreaInsets();
   const { isLocked } = useEntitlement();
   // Chat and meal scans have separate allowances: running out of chat must not
   // take away meal logging, which is a different endpoint.
   const chatLocked = isLocked("chat");
   const scanLocked = isLocked("meal_scan");
   const [input, setInput] = useState(initialMessage ?? "");
-  const [menuOpen, setMenuOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  const [dictationHint, setDictationHint] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const canSend = !loading && !!input.trim();
 
   const selectAgent = (id: AgentId) => {
     if (id === agent) return;
-    if (onSelectAgent) {
-      onSelectAgent(id);
-      return;
-    }
     setInput("");
     reset(id);
   };
@@ -128,51 +190,84 @@ export function CoachChat({
       return;
     }
     setInput("");
+    Keyboard.dismiss();
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
     send(text);
   };
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, !visible && styles.hidden]}
+      style={styles.container}
       behavior="padding"
       enabled={visible}
     >
-      <ScreenHeader
-        variant="detail"
-        title={title ?? "Coach"}
-        subtitle={AGENT_LABELS[agent]}
-        titleStyle={styles.chatTitle}
-        style={styles.header}
-        onBack={onBack ?? (() => router.back())}
-        right={
-          <>
-            <IconButton
-              name="time-outline"
-              accessibilityLabel="Chat history"
-              onPress={() => router.navigate("/coach/sessions" as never)}
-            />
-            <IconButton
-              name="menu"
-              accessibilityLabel="Coach menu"
-              onPress={() => setMenuOpen(true)}
-            />
-          </>
-        }
-      />
-
-      <ChipRow style={styles.agentChips} containerStyle={styles.agentChipsContainer}>
-        {AGENT_ORDER.map((id) => (
-          <Chip
-            key={id}
-            label={AGENT_LABELS[id]}
-            active={agent === id}
-            onPress={() => selectAgent(id)}
-            style={styles.agentPill}
-          />
-        ))}
-      </ChipRow>
-
+      {!richLanding && (
+        <CoachHeader agent={agent} title={title} onBack={onBack} selectAgent={selectAgent} />
+      )}
       {error ? <Banner tone="warning" message={error} /> : null}
+
+      <View style={styles.composer}>
+        {chatLocked || scanLocked ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="See what Pro includes"
+            onPress={() => router.navigate("/paywall" as never)}
+            style={styles.lockedNotice}
+          >
+            <Ionicons name="lock-closed-outline" size={15} color={colors.primary} />
+            <Text style={styles.lockedText} numberOfLines={2}>
+              {chatLocked
+                ? "You've used this week's free coach messages."
+                : "You've used this month's free meal scans."}
+            </Text>
+            <Text style={styles.lockedAction}>See Pro</Text>
+          </Pressable>
+        ) : null}
+
+        <View style={styles.inputRow}>
+          <TextInput
+            ref={inputRef}
+            value={input}
+            onChangeText={(text) => { setInput(text); setDictationHint(false); }}
+            placeholder={PLACEHOLDERS[agent]}
+            selectionColor={colors.primary}
+            underlineColorAndroid="transparent"
+            onBlur={() => setDictationHint(false)}
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            multiline
+            accessibilityLabel="Message your coach"
+          />
+          {streaming ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Stop generating" onPress={stop}
+              style={({ pressed }) => [styles.sendButton, styles.stopButton, pressed && styles.pressed]}>
+              <Ionicons name="stop" size={17} color={colors.danger} />
+            </Pressable>
+          ) : (
+            <Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={() => submit(input)}
+              disabled={!canSend} style={({ pressed }) => [styles.sendButton, !canSend && styles.sendDisabled, pressed && styles.pressed]}>
+              <Ionicons name="arrow-forward" size={23} color={canSend ? colors.onPrimary : colors.textMuted} />
+            </Pressable>
+          )}
+        </View>
+        <View style={styles.composerActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Log a meal from a photo"
+            onPress={() => scanLocked ? router.navigate("/paywall" as never) : setPhotoOpen(true)} style={styles.actionButton}>
+            <Ionicons name="camera-outline" size={24} color={colors.textDim} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Use keyboard dictation" onPress={() => {
+              inputRef.current?.focus();
+              setDictationHint(true);
+            }} style={styles.actionButton}>
+            <Ionicons name="mic-outline" size={24} color={colors.textDim} />
+          </Pressable>
+          {dictationHint && (
+            <Text accessibilityLiveRegion="polite" style={[typography.small, styles.hint]}>
+              Tap the microphone on your keyboard to dictate.
+            </Text>
+          )}
+        </View>
+      </View>
 
       {/* The chat transcript is free-text health conversation; keep it out of
           session replays by marking the list itself ph-no-capture (PostHog
@@ -211,67 +306,42 @@ export function CoachChat({
       ) : (
       <FlatList
         ref={listRef}
-        data={messages}
+        data={[...messages].reverse()}
         keyExtractor={(m) => m.id}
         accessibilityLabel="ph-no-capture"
         collapsable={false}
         style={styles.listView}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
-        onContentSizeChange={() => {
-          if (messages.length > 0) listRef.current?.scrollToEnd({ animated: true });
-        }}
-        ListEmptyComponent={
-          loading ? null : richLanding ? (
-            <CoachLanding
-              agent={agent}
-              onPrompt={selectStarter}
-              showStarters={!input.trim()}
-            />
-          ) : chatLanding ? (
-            <CoachChatLanding agent={agent} onPrompt={submit} />
-          ) : (
-            <View style={styles.empty}>
-              <IconBadge name="sparkles" bg={colors.primarySoft} color={colors.primary} size={56} rounded={false} />
-              <Text style={[typography.h3, styles.emptyTitle]}>Your AI coach</Text>
-              <Text style={[typography.small, styles.emptyText]}>
-                It can see your logs, your plan and your weekly verdict. Ask it anything, or start with one of these.
-              </Text>
-              <ChipRow style={styles.starters}>
-                {STARTERS.map((s) => (
-                  <Chip key={s} label={s} onPress={() => submit(s)} />
-                ))}
-              </ChipRow>
-            </View>
-          )
-        }
+        keyboardDismissMode="on-drag"
+        ListHeaderComponent={richLanding ? <Text style={styles.historyTitle}>Today</Text> : null}
         renderItem={({ item }) => {
           const mine = item.role === "user";
           const thinking = !!item.streaming && item.content.length === 0;
           return (
             <View style={styles.itemWrap}>
-              <View style={[styles.bubbleRow, mine ? styles.rowMine : styles.rowTheirs]}>
-                <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                  {thinking ? (
-                    <View style={styles.typing}>
-                      <ActivityIndicator size="small" color={colors.textDim} />
-                      <Text style={typography.small}>{status ?? "Coach is thinking…"}</Text>
-                    </View>
-                  ) : (
-                    <MessageBody
-                      content={item.content}
-                      streaming={!!item.streaming}
-                      textStyle={[typography.body, mine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}
-                    />
-                  )}
-                  {item.failed ? (
-                    <Pressable onPress={retry} hitSlop={8} style={styles.retryRow}>
-                      <Ionicons name="refresh" size={14} color={colors.danger} />
-                      <Text style={styles.retryText}>Retry</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
+              <View style={styles.byline}>
+                {!mine && <Ionicons name="sparkles" size={14} color={colors.primary} />}
+                <Text style={[styles.messageRole, !mine && styles.coachRole]}>{mine ? "You" : "Coach"}</Text>
               </View>
+              {thinking ? (
+                <View style={styles.typing}>
+                  <ActivityIndicator size="small" color={colors.textDim} />
+                  <Text style={typography.small}>{status ?? "Coach is thinking…"}</Text>
+                </View>
+              ) : (
+                <MessageBody
+                  content={item.content}
+                  streaming={!!item.streaming}
+                  textStyle={[mine ? typography.bodyStrong : typography.body, styles.messageText]}
+                />
+              )}
+              {item.failed ? (
+                <Pressable onPress={retry} hitSlop={8} style={styles.retryRow}>
+                  <Ionicons name="refresh" size={14} color={colors.danger} />
+                  <Text style={styles.retryText}>Retry</Text>
+                </Pressable>
+              ) : null}
               {!mine && item.proposals?.length ? (
                 <View style={styles.proposals}>
                   {item.proposals.map((p) => (
@@ -292,78 +362,7 @@ export function CoachChat({
       )}
       </View>
 
-      <View style={styles.composer}>
-        {chatLocked || scanLocked ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="See what Pro includes"
-            onPress={() => router.navigate("/paywall" as never)}
-            style={styles.lockedNotice}
-          >
-            <Ionicons name="lock-closed-outline" size={15} color={colors.primary} />
-            <Text style={styles.lockedText} numberOfLines={2}>
-              {chatLocked
-                ? "You've used this week's free coach messages."
-                : "You've used this month's free meal scans."}
-            </Text>
-            <Text style={styles.lockedAction}>See Pro</Text>
-          </Pressable>
-        ) : null}
 
-        <View style={[styles.inputRow, { paddingBottom: spacing.md + insets.bottom }]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Log a meal from a photo"
-            onPress={() => scanLocked ? router.navigate("/paywall" as never) : setPhotoOpen(true)}
-            style={({ pressed }) => [styles.cameraButton, pressed && styles.pressed]}
-          >
-            <Ionicons
-              name="camera-outline"
-              size={20}
-              color={colors.text}
-            />
-          </Pressable>
-
-          <TextInput
-            ref={inputRef}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Ask your coach…"
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            multiline
-          />
-
-          {streaming ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Stop generating"
-              onPress={stop}
-              style={({ pressed }) => [styles.sendButton, styles.stopButton, pressed && styles.pressed]}
-            >
-              <Ionicons name="stop" size={15} color={colors.danger} />
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              onPress={() => submit(input)}
-              disabled={!canSend}
-              style={({ pressed }) => [
-                styles.sendButton,
-                !canSend && styles.sendDisabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons
-                name="arrow-up"
-                size={18}
-                color={canSend ? colors.onPrimary : colors.textMuted}
-              />
-            </Pressable>
-          )}
-        </View>
-      </View>
 
       {photoOpen ? (
         <MealPhotoSheet
@@ -377,11 +376,6 @@ export function CoachChat({
         />
       ) : null}
 
-      <CoachMenuSheet
-        visible={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        agent={agent}
-      />
     </KeyboardAvoidingView>
   );
 }
@@ -429,32 +423,31 @@ function MessageBody({
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: t.colors.bg, gap: spacing.sm },
-    hidden: { display: "none" },
     header: { flexShrink: 0 },
     chatTitle: { fontSize: 22, fontWeight: "800", letterSpacing: -0.3 },
-    agentChips: { paddingHorizontal: spacing.screen, flexShrink: 0 },
-    agentChipsContainer: { flexGrow: 0, flexShrink: 0 },
-    agentPill: { height: 46, paddingHorizontal: spacing.xl },
+    indicator: { position: "absolute", bottom: 0, left: 0, width: "33.3333%", height: 2, backgroundColor: t.colors.primary },
+    agentTabs: { flexDirection: "row", marginHorizontal: spacing.screen, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.colors.border },
+    agentTab: { flex: 1, alignItems: "center", paddingVertical: spacing.md, borderBottomWidth: 2, borderBottomColor: "transparent" },
+    agentTabActive: { borderBottomColor: t.colors.primary },
+    agentLabel: { fontSize: 15, fontWeight: "500", color: t.colors.textDim },
+    agentLabelActive: { color: t.colors.primary, fontWeight: "700" },
     pressed: { opacity: 0.7 },
     chatViewport: { flex: 1, minHeight: 0 },
     listView: { flex: 1 },
-    list: { padding: spacing.screen, gap: spacing.sm },
+    list: { paddingTop: spacing.sm, paddingHorizontal: spacing.screen, paddingBottom: spacing.xl, gap: spacing.lg },
 
     empty: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xxl, paddingHorizontal: spacing.md },
     emptyTitle: { marginTop: spacing.sm },
     emptyText: { textAlign: "center", color: t.colors.textDim },
     starters: { alignSelf: "stretch", marginTop: spacing.sm },
 
-    bubbleRow: { flexDirection: "row" },
-    rowMine: { justifyContent: "flex-end" },
-    rowTheirs: { justifyContent: "flex-start" },
-    itemWrap: { gap: spacing.sm },
-    proposals: { gap: spacing.sm, alignSelf: "stretch" },
-    bubble: { maxWidth: "84%", borderRadius: radii.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 4 },
-    bubbleMine: { backgroundColor: t.colors.primary },
-    bubbleTheirs: { backgroundColor: t.colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: t.colors.cardBorder },
-    bubbleTextMine: { color: t.colors.onPrimary, lineHeight: 21 },
-    bubbleTextTheirs: { color: t.colors.text, lineHeight: 21 },
+    historyTitle: { ...t.typography.small, color: t.colors.textDim, fontWeight: "600" },
+    byline: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+    messageRole: { fontSize: 13, fontWeight: "600", color: t.colors.textDim },
+    coachRole: { color: t.colors.primary },
+    messageText: { lineHeight: 23 },
+    itemWrap: { gap: spacing.xs, paddingBottom: spacing.sm },
+    proposals: { gap: spacing.sm, marginTop: spacing.sm },
     paragraphGap: { marginTop: spacing.md },
     bold: { fontWeight: "700" },
     typing: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -462,8 +455,6 @@ const useStyles = makeUseStyles((t) =>
     retryText: { fontSize: 12, fontWeight: "700", color: t.colors.danger },
 
     composer: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: t.colors.border,
       backgroundColor: t.colors.bg,
       flexShrink: 0,
     },
@@ -480,39 +471,17 @@ const useStyles = makeUseStyles((t) =>
     },
     lockedText: { flex: 1, fontSize: 12, color: t.colors.text },
     lockedAction: { fontSize: 12, fontWeight: "700", color: t.colors.primary },
-    inputRow: {
-      flexDirection: "row",
-      alignItems: "flex-end",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.screen,
-      paddingTop: spacing.sm,
+    inputRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm, paddingHorizontal: spacing.screen, paddingTop: spacing.md },
+    composerActions: {
+      flexDirection: "row", alignItems: "center", marginHorizontal: spacing.screen,
+      paddingBottom: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.colors.border,
     },
-    cameraButton: {
-      width: COMPOSER_CONTROL_SIZE,
-      height: COMPOSER_CONTROL_SIZE,
-      borderRadius: radii.md,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: t.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: t.colors.border,
-    },
+    hint: { flex: 1, color: t.colors.textDim },
+    actionButton: { width: 44, height: 44, alignItems: "flex-start", justifyContent: "center" },
     input: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: COMPOSER_CONTROL_SIZE,
-      maxHeight: 120,
-      backgroundColor: t.colors.surface,
-      borderRadius: radii.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: t.colors.border,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 10,
-      fontSize: 15,
-      lineHeight: 21,
-      includeFontPadding: false,
-      textAlignVertical: "center",
-      color: t.colors.text,
+      flex: 1, minWidth: 0, minHeight: COMPOSER_CONTROL_SIZE, maxHeight: 140,
+      paddingHorizontal: 0, paddingVertical: 8, fontSize: 18, lineHeight: 26,
+      includeFontPadding: false, textAlignVertical: "top", color: t.colors.text,
     },
     sendButton: {
       width: COMPOSER_CONTROL_SIZE,

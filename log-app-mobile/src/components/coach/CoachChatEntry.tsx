@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Keyboard, View } from "react-native";
-import { CoachChat } from "./CoachChat";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { Animated, Keyboard, ScrollView, View, useWindowDimensions } from "react-native";
+import { useTheme } from "../../theme/ThemeContext";
+import { spacing } from "../../theme/spacing";
+import { AGENT_ORDER, CoachChat, CoachHeader } from "./CoachChat";
 import { ScreenHeader } from "../ScreenHeader";
 import { ErrorState, LoadingState } from "../ui/primitives";
 import { useCoachSessions } from "../../hooks/useCoachSessions";
@@ -20,25 +22,52 @@ function getInitialAgent(agent?: string): AgentId {
   return agent === "meal" || agent === "training" ? agent : "general";
 }
 
-/** Keep one mounted chat per visited agent for the current local day. */
+/** Keep one mounted chat per agent for the current local day. */
 export function CoachTabChat({ agent, q, fresh, onBack }: Omit<CoachEntryParams, "date">) {
   const initialAgent = getInitialAgent(agent);
   const today = useCurrentDate();
   const [entryDate] = useState(today);
   const { sessions, hasLoaded, loading, error, refetch } = useCoachSessions();
   const [activeAgent, setActiveAgent] = useState(initialAgent);
-  const [visitedAgents, setVisitedAgents] = useState<AgentId[]>([initialAgent]);
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const pager = useRef<ScrollView>(null);
+  const [initialOffset] = useState(() => ({ x: AGENT_ORDER.indexOf(initialAgent) * width, y: 0 }));
+  const [scrollX] = useState(() => new Animated.Value(initialOffset.x));
+  const currentIndex = useRef(AGENT_ORDER.indexOf(initialAgent));
+
+  useLayoutEffect(() => {
+    if (!hasLoaded) return;
+    const x = currentIndex.current * width;
+    pager.current?.scrollTo({ x, animated: false });
+    scrollX.setValue(x);
+  }, [hasLoaded, width, scrollX]);
+
+  const onScroll = useMemo(() => Animated.event(
+    [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+    { useNativeDriver: true },
+  ), [scrollX]);
+
+  useEffect(() => {
+    const subscription = scrollX.addListener(({ value }) => {
+      const index = Math.round(value / width);
+      if (AGENT_ORDER[index] && index !== currentIndex.current) {
+        currentIndex.current = index;
+        setActiveAgent(AGENT_ORDER[index]);
+      }
+    });
+    return () => scrollX.removeListener(subscription);
+  }, [scrollX, width]);
 
   const selectAgent = (next: AgentId) => {
     Keyboard.dismiss();
-    setVisitedAgents((agents) => agents.includes(next) ? agents : [...agents, next]);
-    setActiveAgent(next);
+    pager.current?.scrollTo({ x: AGENT_ORDER.indexOf(next) * width, animated: true });
   };
 
   if (!hasLoaded) {
     return (
       <View style={{ flex: 1 }}>
-        <ScreenHeader variant="detail" title="Coach" onBack={onBack} />
+        <ScreenHeader variant="page" title="Coach" />
         {!loading && error ? (
           <ErrorState message={error} onRetry={refetch} />
         ) : (
@@ -48,7 +77,7 @@ export function CoachTabChat({ agent, q, fresh, onBack }: Omit<CoachEntryParams,
     );
   }
 
-  return visitedAgents.map((id) => {
+  const threads = AGENT_ORDER.map((id) => {
     const useEntryParams = today === entryDate && id === initialAgent;
     const savedSession = fresh && useEntryParams
       ? undefined
@@ -57,19 +86,47 @@ export function CoachTabChat({ agent, q, fresh, onBack }: Omit<CoachEntryParams,
         );
 
     return (
-      <CoachTabThread
-        key={`${id}-${today}`}
-        sessionId={savedSession?.id}
-        initialAgent={id}
-        initialMessage={useEntryParams ? q : undefined}
-        localDate={today}
-        richLanding
-        visible={id === activeAgent}
-        onSelectAgent={selectAgent}
-        onBack={onBack}
-      />
+      <View
+        key={id}
+        style={{ width }}
+        accessibilityElementsHidden={id !== activeAgent}
+        importantForAccessibility={id === activeAgent ? "auto" : "no-hide-descendants"}
+      >
+        <CoachTabThread
+          key={today}
+          sessionId={savedSession?.id}
+          initialAgent={id}
+          initialMessage={useEntryParams ? q : undefined}
+          localDate={today}
+          richLanding
+          visible={id === activeAgent}
+        />
+      </View>
     );
   });
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg, gap: spacing.sm }}>
+      <CoachHeader agent={activeAgent} selectAgent={selectAgent} onBack={onBack} scrollX={scrollX} pageWidth={width} />
+      <Animated.ScrollView
+        ref={pager}
+        horizontal
+        pagingEnabled
+        directionalLockEnabled
+        bounces={false}
+        overScrollMode="never"
+        removeClippedSubviews={false}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentOffset={initialOffset}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+      >
+        {threads}
+      </Animated.ScrollView>
+    </View>
+  );
 }
 
 /** A history refresh can suggest a session for a new pane, but cannot change an open one. */

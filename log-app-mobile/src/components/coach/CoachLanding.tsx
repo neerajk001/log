@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { makeUseStyles, useTheme } from "../../theme/ThemeContext";
-import { radii, spacing } from "../../theme/spacing";
+import { spacing } from "../../theme/spacing";
 import type { AgentId } from "../../api/types";
 
 type Starter = { label: string; prompt: string };
@@ -34,53 +34,33 @@ export function CoachLanding({
   const { colors, typography } = useTheme();
   const styles = useStyles();
 
-  return (
-    <View style={styles.landing}>
-      <View style={styles.intro}>
-        <Text style={[typography.h2, styles.heading]}>How can I help?</Text>
-        <Text style={[typography.small, styles.body]}>Ask about your meals, training, or progress.</Text>
-      </View>
+  if (!showStarters) return null;
 
-      {showStarters ? (
-        <View style={styles.starters}>
-          {STARTERS[agent].map(({ label, prompt }) => (
-            <Pressable
-              key={label}
-              accessibilityRole="button"
-              accessibilityLabel={label}
-              onPress={() => onPrompt(prompt)}
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-            >
-              <Ionicons name="chatbubble-outline" size={15} color={colors.textDim} />
-              <Text style={styles.chipText}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
+  return (
+    <View>
+      <Text style={[typography.small, styles.heading]}>Suggestions</Text>
+      {STARTERS[agent].map(({ label, prompt }) => (
+        <Pressable
+          key={label}
+          accessibilityRole="button"
+          accessibilityHint="Fills the message for editing"
+          onPress={() => onPrompt(prompt)}
+          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        >
+          <Text style={[typography.bodyStrong, styles.label]}>{label}</Text>
+          <Ionicons name="arrow-up-outline" size={18} color={colors.textDim} style={styles.arrow} />
+        </Pressable>
+      ))}
     </View>
   );
 }
 
 const useStyles = makeUseStyles((t) =>
   StyleSheet.create({
-    landing: { gap: spacing.md, paddingTop: spacing.xs },
-    intro: { gap: spacing.xs },
-    heading: { letterSpacing: -0.3 },
-    body: { lineHeight: 19 },
-    starters: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-    chip: {
-      minHeight: 40,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.xs,
-      borderRadius: radii.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: t.colors.border,
-      backgroundColor: t.colors.surface,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    chipText: { fontSize: 13, fontWeight: "600", color: t.colors.text },
-    pressed: { opacity: 0.72, transform: [{ scale: 0.98 }] },
+    heading: { color: t.colors.textDim, fontWeight: "600", marginBottom: spacing.xs },
+    row: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: spacing.md },
+    label: { flex: 1 },
+    arrow: { transform: [{ rotate: "-45deg" }] },
+    pressed: { opacity: 0.6 },
   }),
 );
