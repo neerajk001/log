@@ -16,7 +16,8 @@ import { makeUseStyles, useTheme } from "../../src/theme/ThemeContext";
 import { layout, radii, spacing } from "../../src/theme/spacing";
 import { ScreenHeader } from "../../src/components/ScreenHeader";
 import { Sparkline } from "../../src/components/ui/charts";
-import { WeightChart } from "../../src/components/body/WeightChart";
+import { WeightTrendCard } from "../../src/components/insights/WeightTrendCard";
+import { useWeightHistory } from "../../src/hooks/useWeightHistory";
 import {
   Banner,
   Button,
@@ -48,11 +49,6 @@ import {
 import type { TrendBucket, TrendRange } from "../../src/api/types";
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH_NAMES = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
 const RANGES: { value: TrendRange; label: string }[] = [
   { value: "7d", label: "7D" },
   { value: "30d", label: "30D" },
@@ -62,12 +58,6 @@ const RANGES: { value: TrendRange; label: string }[] = [
 
 /** The range also picks the training window for the metrics below. */
 const RANGE_DAYS: Record<TrendRange, number> = { "7d": 7, "30d": 30, "90d": 90, "1y": 365 };
-const RANGE_PHRASE: Record<TrendRange, string> = {
-  "7d": "this week",
-  "30d": "in 30 days",
-  "90d": "in 3 months",
-  "1y": "this year",
-};
 const RANGE_NOUN: Record<TrendRange, string> = {
   "7d": "last 7 days",
   "30d": "last 30 days",
@@ -115,14 +105,6 @@ function windowAverage(
 const pickNutrient = (metric: "calories" | "protein") => (b: TrendBucket) =>
   metric === "calories" ? b.calories : b.protein_g;
 
-/** Short x-axis / bucket label: weekday, day-of-month, or month. */
-function bucketLabel(start: string, bucket: "day" | "week" | "month"): string {
-  const d = new Date(`${start}T00:00:00Z`);
-  if (bucket === "day") return WEEKDAY_NAMES[d.getUTCDay()];
-  if (bucket === "week") return `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`;
-  return MONTH_NAMES[d.getUTCMonth()];
-}
-
 /** Weekly verdict, training volume and interactive metric histories. */
 export default function InsightsScreen() {
   const [range, setRange] = useState<TrendRange>("7d");
@@ -138,7 +120,6 @@ export default function InsightsScreen() {
     setNutritionWeeks(weeks);
     if (weeks !== 1) setNutritionDetailOpen(false);
   };
-  const [weightRowsOpen, setWeightRowsOpen] = useState(false);
   const { colors, typography } = useTheme();
   const styles = useStyles();
   const { width } = useWindowDimensions();
@@ -187,39 +168,6 @@ export default function InsightsScreen() {
   const { data: verdict, refetch: refreshVerdict } = useWeeklyVerdict();
 
   const trends = trendResult?.range && trendResult.range !== range && !trendResult.limited ? null : trendResult;
-  const bucket = trends?.bucket ?? "day";
-  const series = useMemo(() => trends?.series ?? [], [trends]);
-
-  /* ------------------------------------------------------------- weight */
-  const weightPoints = useMemo(
-    () =>
-      series
-        .filter((b) => b.weight_kg != null)
-        .map((b) => ({ start: b.start, value: b.weight_kg as number })),
-    [series],
-  );
-  // The Insights weight series is daily for 7d and bucketed averages for wider
-  // ranges; the interactive chart shows whichever point is under the finger.
-  const interactiveWeightPoints = useMemo(
-    () =>
-      weightPoints.map((point) => ({
-        date: point.start,
-        kg: point.value,
-        calories: null,
-        protein_g: null,
-      })),
-    [weightPoints],
-  );
-  const weightValues = weightPoints.map((p) => p.value);
-  const latestWeight = weightValues.length > 0 ? weightValues[weightValues.length - 1] : null;
-  const firstWeight = weightValues.length > 0 ? weightValues[0] : null;
-  const weightDeltaKg =
-    weightValues.length > 1 && latestWeight != null && firstWeight != null ? latestWeight - firstWeight : null;
-  const weightDeltaPct =
-    weightValues.length > 1 && latestWeight != null && firstWeight != null && firstWeight > 0
-      ? ((latestWeight - firstWeight) / firstWeight) * 100
-      : null;
-
   /* ---------------------------------------------------------- nutrition */
   // The nutrition card keeps its own window of weekly averages, independent of
   // the top range — the 1W / 2W / … control the screen has always had.
@@ -301,7 +249,7 @@ export default function InsightsScreen() {
     () =>
       weekSeries.map((b) => ({
         iso: b.start,
-        label: bucketLabel(b.start, "day"),
+        label: WEEKDAY_NAMES[new Date(b.start + "T00:00:00Z").getUTCDay()],
         value: pickNutrient(nutritionMetric)(b),
       })),
     [weekSeries, nutritionMetric],
@@ -325,21 +273,7 @@ export default function InsightsScreen() {
   const windowLoggedDays = nutritionCurrent.reduce((sum, b) => sum + b.days, 0);
 
   /* ------------------------------------------------------------- weight rows */
-  const recentWeightRows = useMemo(() => {
-    const points = series.filter((b) => b.weight_kg != null);
-    return points
-      .slice(-6)
-      .reverse()
-      .map((b, i, arr) => ({
-        start: b.start,
-        avg: b.weight_kg as number,
-        delta:
-          arr[i + 1]?.weight_kg != null
-            ? (b.weight_kg as number) - (arr[i + 1].weight_kg as number)
-            : null,
-        label: i === 0 ? "Latest" : bucketLabel(b.start, bucket),
-      }));
-  }, [series, bucket]);
+
 
   /* ------------------------------------------------------------- training */
   const progressExercises = liftProgress?.exercises.slice(0, 5) ?? [];
@@ -358,11 +292,14 @@ export default function InsightsScreen() {
     progress: category === "overview" || category === "training" || category === "all",
     records: category === "training" || category === "all",
   };
+  const weightRangeDays = isLocked("insights_full") ? 7 : rangeDays;
+  const weightHistory = useWeightHistory(today, weightRangeDays, show.weight);
   const refresh = () => {
     refreshVerdict();
     refetch();
     refetchLiftProgress();
     refetchTrends();
+    void weightHistory.refetch(true);
     refetchWeek();
   };
 
@@ -438,103 +375,16 @@ export default function InsightsScreen() {
           </Card>
         ) : null}
 
-        {show.weight ? (
-          <Card style={styles.section}>
-            <Pressable
-              onPress={() => setWeightRowsOpen((open) => !open)}
-              accessibilityRole="button"
-              accessibilityLabel="Weight detail"
-              accessibilityState={{ expanded: weightRowsOpen }}
-              style={styles.cardHeader}
-            >
-              <View style={styles.cardHeaderLeft}>
-                <IconBadge name="scale-outline" bg={colors.surfaceAlt} color={colors.text} size={32} rounded={false} />
-                <View style={styles.cardHeaderText}>
-                  <Text style={typography.bodyStrong}>Weight</Text>
-                  <Text style={typography.caption}>{bucket === "day" ? "Daily weigh-ins" : bucket === "week" ? "Weekly average" : "Monthly average"}</Text>
-                </View>
-              </View>
-              <Ionicons
-                name={weightRowsOpen ? "chevron-up" : "chevron-down"}
-                size={18}
-                color={colors.textMuted}
-              />
-            </Pressable>
-
-            {weightValues.length > 0 ? (
-              <>
-                <View style={styles.metricRow}>
-                  <Text style={typography.metric}>
-                    {latestWeight != null ? formatNumber(latestWeight) : "—"}
-                    <Text style={typography.metricUnit}> kg</Text>
-                  </Text>
-                  {weightDeltaPct != null ? (
-                    <Tag
-                      label={`${weightDeltaPct > 0 ? "+" : ""}${weightDeltaPct.toFixed(1)}%`}
-                      bg={weightDeltaPct <= 0 ? colors.successSoft : colors.tagNeutralBg}
-                      text={weightDeltaPct <= 0 ? colors.success : colors.tagNeutralText}
-                    />
-                  ) : null}
-                </View>
-                {weightDeltaKg != null ? (
-                  <Text style={[typography.small, weightDeltaKg <= 0 ? styles.down : styles.up]}>
-                    {weightDeltaKg === 0 ? "→" : weightDeltaKg < 0 ? "↓" : "↑"} {Math.abs(weightDeltaKg).toFixed(1)} kg{" "}
-                    {RANGE_PHRASE[range]}
-                  </Text>
-                ) : null}
-                <WeightChart
-                  points={interactiveWeightPoints}
-                  width={chartWidth}
-                  key={range}
-                  color={colors.teal}
-                  height={138}
-                  showTrailingAverage={false}
-                  showRange={false}
-                />
-                <View style={styles.xLabels}>
-                  {weightPoints.filter((_, index) => index === weightPoints.length - 1 || index % Math.ceil(weightPoints.length / 5) === 0).map((p) => (
-                    <Text
-                      key={p.start}
-                      style={styles.xLabel}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.7}
-                    >
-                      {bucketLabel(p.start, bucket)}
-                    </Text>
-                  ))}
-                </View>
-                {weightRowsOpen && recentWeightRows.length > 1 ? (
-                  <View style={styles.rows}>
-                    {recentWeightRows.map((w) => (
-                      <View key={w.start} style={styles.row}>
-                        <Text style={[typography.small, styles.rowName]} numberOfLines={1}>
-                          {w.label}
-                        </Text>
-                        <Text style={typography.bodyStrong}>{formatNumber(w.avg)} kg</Text>
-                        <Text
-                          style={[
-                            typography.small,
-                            w.delta == null ? styles.flat : w.delta < 0 ? styles.down : styles.up,
-                          ]}
-                        >
-                          {w.delta == null ? "—" : `${w.delta > 0 ? "+" : ""}${w.delta.toFixed(1)} kg`}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-                <Text style={[typography.caption, styles.note]}>
-                  Drag across the chart to inspect a weigh-in.
-                </Text>
-              </>
-            ) : (
-              <Text style={[typography.small, styles.note]}>
-                Log your weight on the Today screen to see a trend here.
-              </Text>
-            )}
-          </Card>
-        ) : null}
+        {show.weight && (
+          <WeightTrendCard
+            points={weightHistory.points}
+            today={today}
+            rangeDays={weightRangeDays}
+            width={chartWidth}
+            error={weightHistory.error}
+            retry={() => void weightHistory.refetch(true)}
+          />
+        )}
 
         {show.nutrition ? (
           <Card style={styles.section}>
@@ -929,14 +779,8 @@ const useStyles = makeUseStyles((t) =>
     hitTrack: { height: 5, flex: 1, minWidth: 40, borderRadius: 3, overflow: "hidden" },
     hitFill: { height: 5, backgroundColor: t.colors.onPrimary },
     metricRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-    down: { color: t.colors.success },
-    up: { color: t.colors.textDim },
-    flat: { color: t.colors.textMuted },
 
-    xLabels: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, marginTop: 2 },
-    xLabel: { ...t.typography.caption, color: t.colors.textMuted, fontSize: 10, textAlign: "center" },
 
-    rows: { gap: spacing.xs },
     row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
     rowName: { flex: 1, color: t.colors.text },
 

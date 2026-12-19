@@ -35,6 +35,8 @@ export function WeightChart({
   width,
   height = 140,
   color,
+  goalKg,
+  rollingAverage,
   showTrailingAverage = true,
   showRange = true,
 }: {
@@ -42,6 +44,8 @@ export function WeightChart({
   width: number;
   height?: number;
   color?: string;
+  goalKg?: number | null;
+  rollingAverage?: { days: number; values: readonly (number | null)[] };
   /** Hide the 7-day average when the points are already weekly/monthly averages. */
   showTrailingAverage?: boolean;
   /** Hide the min/max labels when the caller supplies its own axis labels. */
@@ -55,55 +59,75 @@ export function WeightChart({
   const geometry = useMemo(() => {
     if (points.length === 0) return null;
     const values = points.map((point) => point.kg);
-    const min = Math.min(...values);
-    const max = Math.max(...values);
+    for (const value of rollingAverage?.values ?? []) {
+      if (value != null) values.push(value);
+    }
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    // Keep distant goals from flattening the visible weight trend.
+    const margin = Math.max(0.5, (high - low) * 0.4);
+    const goal = goalKg != null && goalKg >= low - margin && goalKg <= high + margin
+      ? goalKg : null;
+    const min = Math.min(low, goal ?? low);
+    const max = Math.max(high, goal ?? high);
     const span = max - min || 1;
     const flat = min === max;
+    const firstDate = Date.parse(points[0].date);
+    const timeSpan = Date.parse(points[points.length - 1].date) - firstDate;
     const step = points.length > 1 ? (width - PAD * 2) / (points.length - 1) : 0;
+    const yFor = (kg: number) => flat ? height / 2 : PAD + (height - PAD * 2) * (1 - (kg - min) / span);
     const coordinates = points.map((point, index) => ({
-      x: PAD + index * step,
-      y: flat ? height / 2 : PAD + (height - PAD * 2) * (1 - (point.kg - min) / span),
+      x: rollingAverage && timeSpan > 0
+        ? PAD + (width - PAD * 2) * (Date.parse(point.date) - firstDate) / timeSpan
+        : points.length === 1 ? width / 2 : PAD + index * step,
+      y: yFor(point.kg),
     }));
-    return { min, max, step, coordinates };
-  }, [height, points, width]);
+    const trendSegments: string[][] = [];
+    let segment: string[] = [];
+    rollingAverage?.values.forEach((value, index) => {
+      if (value == null || (index > 0 &&
+        Date.parse(points[index].date) - Date.parse(points[index - 1].date) >= rollingAverage.days * 86400000)) {
+        segment = [];
+      }
+      if (value == null) return;
+      if (segment.length === 0) trendSegments.push(segment);
+      segment.push(`${coordinates[index].x},${yFor(value)}`);
+    });
+    return { min, max, coordinates, trendSegments, goalY: goal == null ? null : yFor(goal) };
+  }, [height, points, width, goalKg, rollingAverage]);
 
   const panResponder = useMemo(
-    () =>
-      PanResponder.create({
+    () => {
+      const select = (x: number) => {
+        if (!geometry) return;
+        let nearest = 0;
+        geometry.coordinates.forEach((point, index) => {
+          if (Math.abs(point.x - x) < Math.abs(geometry.coordinates[nearest].x - x)) nearest = index;
+        });
+        setActive(nearest);
+      };
+      return PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (event) => {
-          if (!geometry) return;
-          const index = Math.max(
-            0,
-            Math.min(
-              points.length - 1,
-              Math.round((event.nativeEvent.locationX - PAD) / (geometry.step || 1)),
-            ),
-          );
-          setActive(index);
+          select(event.nativeEvent.locationX);
         },
         onPanResponderMove: (event) => {
-          if (!geometry) return;
-          const index = Math.max(
-            0,
-            Math.min(
-              points.length - 1,
-              Math.round((event.nativeEvent.locationX - PAD) / (geometry.step || 1)),
-            ),
-          );
-          setActive(index);
+          select(event.nativeEvent.locationX);
         },
-      }),
-    [geometry, points.length],
+      });
+    },
+    [geometry],
   );
 
   if (!geometry || points.length === 0) return null;
 
   const selected = active != null ? points[active] : null;
   const selectedPoint = active != null ? geometry.coordinates[active] : null;
-  const selectedAverage = active != null ? trailingAverage(points, active) : null;
+  const selectedAverage = selected && active != null
+    ? rollingAverage ? rollingAverage.values[active] : trailingAverage(points, active)
+    : null;
   const tooltipLeft =
     selectedPoint != null
       ? Math.max(0, Math.min(width - TOOLTIP_WIDTH, selectedPoint.x - TOOLTIP_WIDTH / 2))
@@ -118,14 +142,21 @@ export function WeightChart({
   return (
     <View style={{ width, height }} {...panResponder.panHandlers}>
       <Svg width={width} height={height}>
-        <Polyline
+        {geometry.goalY != null && (
+          <Line x1={PAD} x2={width - PAD} y1={geometry.goalY} y2={geometry.goalY}
+            stroke={colors.textDim} strokeDasharray="4 5" />
+        )}
+        {rollingAverage ? geometry.trendSegments.map((segment, index) => segment.length > 1 && (
+          <Polyline key={index} points={segment.join(" ")} fill="none" stroke={stroke}
+            strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+        )) : <Polyline
           points={geometry.coordinates.map((point) => `${point.x},${point.y}`).join(" ")}
           fill="none"
           stroke={stroke}
           strokeWidth={2.5}
           strokeLinejoin="round"
           strokeLinecap="round"
-        />
+        />}
         {points.map((point, index) => (
           <Circle
             key={`${point.date}-${index}`}
@@ -133,6 +164,7 @@ export function WeightChart({
             cy={geometry.coordinates[index].y}
             r={active === index ? 5 : 2.5}
             fill={stroke}
+            opacity={rollingAverage && active !== index ? 0.35 : 1}
           />
         ))}
         {selectedPoint ? (
@@ -166,7 +198,7 @@ export function WeightChart({
           <Text style={styles.tooltipValue}>{selected.kg.toFixed(1)} kg</Text>
           {showTrailingAverage && selectedAverage != null ? (
             <Text style={[typography.caption, styles.tooltipAverage]}>
-              7-day avg {selectedAverage.toFixed(1)} kg
+              {rollingAverage ? rollingAverage.days / 7 + "W" : "7-day"} avg {selectedAverage.toFixed(1)} kg
             </Text>
           ) : null}
           {selected.calories != null || selected.protein_g != null ? (
